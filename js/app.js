@@ -1,0 +1,537 @@
+// Oberfläche der Kalender-App.
+import { h, select, toast, modal, ask, askText, pickFiles, download, debounce, setSvg, clone, clamp, uid, MONTHS, isoDate, daysInMonth, esc } from './util.js';
+import * as store from './store.js';
+import { DESIGNS, getDesign } from './designs.js';
+import { renderPage, dayMap, pageGeometry, slotBox } from './render.js';
+import { templatesFor, findTemplate, layoutOf, chooseTemplate, exactLayouts, normTemplate, normLayout, BUILTIN } from './layouts.js';
+import { fetchHolidays, SPECIALS } from './holidays.js';
+import { parseFile, mergeBirthdays, normBirthday, sortBirthdays, toCsv, fmtDay } from './birthdays.js';
+import { openImageEditor } from './imageEditor.js';
+import { openCollage, useAspect } from './collage.js';
+import { printPages, makePdf, makeBackup, readBackup, fileName } from './exporter.js';
+
+let st, cur = 1, busy = false;
+const $ = id => document.getElementById(id);
+const cal = () => st.calendars[st.current], page = () => cal().pages[cur], view = () => store.view(st);
+const ctx = { meta: store.imageMeta, href: store.previewUrl };
+const pageName = p => (p === 0 ? 'Deckblatt' : MONTHS[p - 1]);
+const isPhoto = f => f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|avif|heic)$/i.test(f.name);
+const PHOTO = 'image/jpeg,image/png,image/webp,image/avif,image/gif';
+
+// ---------- Speichern ----------
+const save = debounce(async () => {
+  try { await store.saveState(st); } catch (e) { console.error(e); toast('Speichern im Browser fehlgeschlagen: ' + e.message, 'error'); }
+}, 300);
+addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') save.flush(); });
+addEventListener('pagehide', () => save.flush());
+
+// ---------- Zeichnen ----------
+function drawMain() {
+  const sheets = renderPage(view(), cur, ctx, { prefix: 'm', screen: true }), host = $('sheets');
+  while (host.children.length > sheets.length) host.lastChild.remove();
+  sheets.forEach((s, i) => { if (!host.children[i]) host.append(h('div', { class: 'sheet' })); setSvg(host.children[i], s); });
+  host.className = cal().format;
+  $('pageTitle').textContent = `${pageName(cur)} ${cal().year}`;
+  $('prev').disabled = cur === (cal().cover ? 0 : 1);
+  $('next').disabled = cur === 12;
+}
+function drawRail(only) {
+  const rail = $('rail'), v = view(), days = dayMap(v);
+  if (!rail.children.length) {
+    for (let p = 0; p <= 12; p++) rail.append(h('button', { class: 'thumb', 'data-p': p, onclick: () => goto(p) }, h('span', { class: 'mini-sheet' }), h('span', {}, pageName(p))));
+  }
+  for (let p = 0; p <= 12; p++) {
+    const b = rail.children[p];
+    b.hidden = p === 0 && !cal().cover;
+    b.setAttribute('aria-current', p === cur ? 'page' : 'false');
+    if (only === undefined || only === p) setSvg(b.firstChild, renderPage(v, p, ctx, { prefix: 't', days })[0]);
+  }
+}
+const changed = (all = false) => { drawMain(); drawRail(all ? undefined : cur); save(); };
+function goto(p) {
+  cur = clamp(p, cal().cover ? 0 : 1, 12);
+  drawMain();
+  drawRail(-1);
+  drawPanel();
+  $('rail').children[cur].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+const refresh = () => { drawMain(); drawRail(); drawPanel(); drawBar(); };
+
+// ---------- Kopfleiste ----------
+function drawBar() {
+  const c = cal();
+  $('year').value = cal().year;
+  const all = Object.entries(st.calendars).sort(([, a], [, b]) => b.year - a.year || a.name.localeCompare(b.name, 'de'));
+  $('settings').replaceChildren(
+    h('label', {}, 'Kalender', select([...all.map(([id, k]) => [id, `${k.name} ${k.year}`]), ['+new', '＋ Neuer Kalender …'], ['+rename', 'Umbenennen …'], ['+delete', 'Löschen …']], st.current, v => (v[0] === '+' ? calendarAction(v.slice(1)) : openCalendar(v)))),
+    h('label', {}, 'Design', select(DESIGNS.map(d => [d.id, d.name]), c.design, v => { c.design = v; changed(true); drawPanel(); })),
+    h('label', {}, 'Format', select([['hoch', 'A4 hoch, 1 Blatt je Monat'], ['quer', 'A4 quer, Bild + Tabelle']], c.format, v => { c.format = v; changed(true); drawPanel(); })),
+    h('label', {}, 'Tabelle', select([['auto', 'wie Design'], ['rows', 'Wochentage links'], ['cols', 'Wochentage oben']], c.table, v => { c.table = v; changed(true); drawPanel(); })),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: c.cover, onchange: e => { c.cover = e.target.checked; if (cur === 0) cur = 1; refresh(); save(); } }), 'Deckblatt'),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: c.bdays, onchange: e => { c.bdays = e.target.checked; changed(true); } }), 'Geburtstage zeigen'));
+  const hol = st.holidays[cal().year], s = $('holStatus');
+  s.className = hol ? (hol.online ? 'ok' : 'warn') : '';
+  s.textContent = !hol ? 'Feiertage werden geladen …' : hol.online ? `Feiertage Bayern ${cal().year} ✓` : `Feiertage ${cal().year} offline berechnet – erneut laden`;
+}
+async function setYear(y) {
+  y = Math.round(+y);
+  if (!(y >= 1990 && y <= 2100)) { $('year').value = cal().year; toast('Bitte ein Jahr zwischen 1990 und 2100 wählen.', 'error'); return; }
+  const c = cal();
+  if (y === c.year) return;
+  // Gleichnamigen Kalender des anderen Jahres öffnen oder mit gleichen Einstellungen neu anlegen
+  let id = Object.keys(st.calendars).find(k => st.calendars[k].name === c.name && st.calendars[k].year === y);
+  if (!id) { id = uid(); st.calendars[id] = store.newCalendar(c, y); }
+  openCalendar(id);
+}
+function openCalendar(id) {
+  st.current = id;
+  if (cur === 0 && !cal().cover) cur = 1;
+  exactIdx = -1;
+  refresh();
+  save();
+  loadHolidays();
+}
+async function calendarAction(what) {
+  drawBar(); // Auswahlfeld zurücksetzen
+  const c = cal();
+  if (what === 'new') {
+    const name = await askText('Neuer Kalender', 'Name', 'Neuer Kalender');
+    if (!name) return;
+    const id = uid();
+    st.calendars[id] = store.newCalendar(null, c.year, name);
+    openCalendar(id);
+  } else if (what === 'rename') {
+    const name = await askText('Kalender umbenennen', 'Name', c.name);
+    if (name) { c.name = name; drawBar(); save(); }
+  } else if (await ask('Kalender löschen?', `„${c.name} ${c.year}“ wird mit allen Bildern und Anordnungen gelöscht. Geburtstage und Templates bleiben erhalten.`, 'Löschen', true)) {
+    const old = st.current;
+    delete st.calendars[old];
+    const next = Object.keys(st.calendars)[0] || uid();
+    st.calendars[next] ||= store.newCalendar(null, c.year);
+    openCalendar(next);
+  }
+}
+async function loadHolidays(force = false) {
+  const y = cal().year;
+  if (!force && st.holidays[y]?.online) return;
+  const r = await fetchHolidays(y);
+  if (r.online || !st.holidays[y]?.online) st.holidays[y] = r;
+  save();
+  if (y === cal().year) { drawMain(); drawRail(); drawBar(); }
+  if (!r.online) toast('Feiertage konnten nicht online geladen werden. Es werden berechnete Termine verwendet.', 'error');
+  else if (force) toast(`Feiertage ${y} von ${r.source} geladen`);
+}
+
+// ---------- Bilder ----------
+const pageAspects = p => { const pg = cal().pages[p]; return pg.slots.slice(0, pg.count).map(s => (s && ctx.meta(s.id) ? useAspect(s, ctx.meta(s.id)) : 0)); };
+function areaAspect(p) { const a = pageGeometry(view(), p).area; return a.w / a.h; }
+function autoTemplate(p, other = false) {
+  const pg = cal().pages[p], avoid = cal().pages.slice(Math.max(0, p - 4), p).map(x => x.tpl);
+  if (cal().pages[p + 1]) avoid.push(cal().pages[p + 1].tpl);
+  if (other) avoid.push(pg.tpl);
+  pg.layout = null;
+  pg.tpl = chooseTemplate(pg.count, pageAspects(p), areaAspect(p), avoid, st.templates);
+}
+function setCount(p, n) {
+  const pg = cal().pages[p];
+  if (pg.count === n) return;
+  pg.count = n;
+  autoTemplate(p);
+}
+async function exclusive(fn) { // verhindert parallele Importe
+  if (busy) { toast('Es läuft noch ein Import. Bitte kurz warten.'); return; }
+  busy = true;
+  document.body.classList.add('busy');
+  // Sperrt die Oberfläche, damit kein Editor mit veraltetem Stand über das Ergebnis schreibt.
+  const dlg = h('dialog', { class: 'small', 'aria-label': 'Bitte warten' }, h('div', { class: 'dlg-body pane' }, h('p', {}, 'Bitte warten …'), h('progress')));
+  const stay = e => { if (e.type === 'cancel' || e.key === 'Escape') e.preventDefault(); };
+  dlg.addEventListener('cancel', stay);
+  dlg.addEventListener('keydown', stay);
+  document.body.append(dlg);
+  dlg.showModal();
+  let msg;
+  try { msg = await fn(t => { dlg.querySelector('p').textContent = t; }); } catch (e) { console.error(e); msg = [e.message || String(e), 'error']; }
+  busy = false;
+  document.body.classList.remove('busy');
+  dlg.close();
+  dlg.remove();
+  if (msg) toast(...[msg].flat());
+}
+async function importAll(files, progress) {
+  const ok = [], bad = [];
+  for (const [i, f] of files.entries()) {
+    progress(`Bild ${i + 1} von ${files.length} wird eingelesen …`);
+    try { ok.push(await store.importImage(f)); } catch (e) { if (e.name === 'QuotaExceededError') throw new Error('Der Browser-Speicher ist voll.'); bad.push(f.name); }
+  }
+  return { recs: ok, unread: bad.length ? `Nicht lesbar: ${bad.join(', ')}. Bitte JPG, PNG oder WebP verwenden.` : '' };
+}
+const addPhotos = (slot, all) => all.length && exclusive(async progress => {
+  const photos = all.filter(isPhoto), files = photos.slice(0, 4);
+  if (!files.length) return ['Das ist kein Bild.', 'error'];
+  const c = cal(), p = cur, pg = c.pages[p], { recs, unread } = await importAll(files, progress);
+  if (!recs.length) return [unread, 'error'];
+  // Erstes Bild in den gewählten Rahmen, weitere in freie Rahmen; bei Bedarf Bildanzahl erhöhen.
+  const places = [slot];
+  for (let i = 0; i < pg.count && places.length < recs.length; i++) if (i !== slot && !pg.slots[i]) places.push(i);
+  let n = pg.count;
+  while (places.length < recs.length && n < 4) places.push(n++);
+  recs.slice(0, places.length).forEach((r, i) => { pg.slots[places[i]] = { ...store.newImageUse(r.id), text: pg.slots[places[i]]?.text || '' }; });
+  if (n !== pg.count) { pg.count = n; if (c === cal()) autoTemplate(p); }
+  changed(true);
+  drawPanel();
+  const rest = photos.length - files.length + recs.length - places.length;
+  if (unread) return [unread, 'error'];
+  return rest > 0 ? `Auf ein Blatt passen höchstens 4 Bilder, ${rest} wurde(n) ausgelassen.` : undefined;
+});
+async function chooseFor(slot) { addPhotos(slot, await pickFiles(PHOTO, true)); }
+
+function editImage(i) {
+  const pg = page(), use = pg.slots[i], meta = use && ctx.meta(use.id);
+  if (!meta) { chooseFor(i); return; }
+  const L = layoutOf(pg, st.templates), slot = L.slots[i];
+  openImageEditor({ use, meta, url: ctx.href(use.id), slot, box: slotBox(slot, pageGeometry(view(), cur).area, L.gap), onSave: u => { pg.slots[i] = u; changed(); drawPanel(); } });
+}
+function editCollage() {
+  const v = view(), G = pageGeometry(v, cur), pg = page();
+  openCollage({
+    title: `Collage – ${pageName(cur)}`, page: { slots: pg.slots }, layout: layoutOf(pg, st.templates), area: G.area, bg: G.D.bg, ctx, custom: st.templates,
+    onSave: r => { pg.layout = r.layout; pg.slots = r.slots; changed(); drawPanel(); },
+    onTemplate: (name, L) => { st.templates.push(normTemplate({ ...L, name })); save(); drawPanel(); },
+  });
+}
+let exactIdx = -1;
+function suggest() {
+  const pg = page(), a = pageAspects(cur).map(x => x || 1.4), { area } = pageGeometry(view(), cur), list = exactLayouts(a, area.w / 10, area.h / 10);
+  exactIdx = (exactIdx + 1) % list.length;
+  pg.layout = normLayout(list[exactIdx]);
+  pg.slots.slice(0, pg.count).forEach(s => s && Object.assign(s, { fit: 'cover', scale: 1, dx: 0, dy: 0 }));
+  changed();
+  drawPanel();
+}
+
+function distributeDialog() {
+  let files = [], replace = false, cover = false;
+  const info = h('p', { class: 'hint' }, 'Noch keine Fotos ausgewählt.');
+  const targets = () => { const c = cal(); return c.pages.map((p, i) => i).filter(i => (i > 0 || (cover && c.cover)) && (replace || !c.pages[i].slots.slice(0, c.pages[i].count).some(Boolean))); };
+  const upd = () => {
+    const t = targets().length;
+    info.textContent = !files.length ? 'Noch keine Fotos ausgewählt.' : `${files.length} Foto(s) auf ${Math.min(t, files.length)} Blätter.` + (files.length > t * 4 ? ` Nur die ersten ${t * 4} passen.` : '');
+  };
+  const tick = (label, fn) => h('label', { class: 'check' }, h('input', { type: 'checkbox', onchange: e => { fn(e.target.checked); upd(); } }), label);
+  modal({
+    title: 'Fotos auf den Kalender verteilen', cls: 'small',
+    body: h('div', { class: 'pane' }, h('p', {}, 'Die Fotos werden nach Dateiname sortiert und auf die Monate verteilt. Für jedes Blatt wird eine passende, abwechslungsreiche Anordnung gewählt.'),
+      h('button', { onclick: async () => { const f = (await pickFiles(PHOTO, true)).filter(isPhoto); if (f.length) files = f.sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true })); upd(); } }, 'Fotos auswählen …'), info,
+      tick('Auch Monate neu belegen, die schon Bilder haben', v => { replace = v; }), tick('Deckblatt einbeziehen', v => { cover = v; })),
+    buttons: [{ label: 'Abbrechen' }, {
+      label: 'Verteilen', cls: 'primary', action: () => {
+        const t = targets();
+        if (!files.length || !t.length) { toast(files.length ? 'Alle Monate haben schon Bilder.' : 'Bitte zuerst Fotos auswählen.', 'error'); return false; }
+        distribute(files.slice(0, t.length * 4), t);
+      },
+    }],
+  });
+}
+const distribute = (files, targets) => exclusive(async progress => {
+  const c = cal(), { recs, unread } = await importAll(files, progress);
+  if (!recs.length) return [unread, 'error'];
+  const pages = targets.slice(0, recs.length), base = Math.floor(recs.length / pages.length);
+  const counts = pages.map(() => base);
+  for (let i = 0, rest = recs.length - base * pages.length; i < rest; i++) counts[Math.floor(i * pages.length / rest)]++;
+  let k = 0;
+  pages.forEach((p, i) => {
+    const pg = c.pages[p];
+    pg.count = counts[i];
+    pg.slots = [0, 1, 2, 3].map(j => (j < counts[i] ? store.newImageUse(recs[k++].id) : null));
+    if (c === cal()) autoTemplate(p); else { pg.layout = null; pg.tpl = templatesFor(pg.count)[0].id; }
+  });
+  refresh();
+  save();
+  return [`${recs.length} Fotos verteilt. ${unread}`.trim(), unread ? 'error' : ''];
+});
+
+// ---------- Seitenleiste ----------
+export function miniLayout(L, asp) {
+  const W = 100, H = 100 / asp;
+  const boxes = L.slots.map((s, i) => ({ s, i })).sort((a, b) => a.s.z - b.s.z || a.i - b.i).map(({ s }) => {
+    const w = s.w * W - 2, k = s.h * H - 2, t = `transform="translate(${(s.x + s.w / 2) * W} ${(s.y + s.h / 2) * H}) rotate(${s.r})"`;
+    const framed = s.frame === 'white' || s.frame === 'polaroid', st = `fill="${framed ? '#fff' : '#8fb0c4'}" stroke="#4d7188" stroke-width="1.2"`;
+    if (s.shape === 'ellipse') return `<ellipse ${t} rx="${w / 2}" ry="${k / 2}" ${st}/>`;
+    const b = s.frame === 'polaroid' ? .16 : .06, m = Math.min(w, k);
+    return `<g ${t}><rect x="${-w / 2}" y="${-k / 2}" width="${w}" height="${k}" rx="${Math.min(s.rad, 8)}" ${st}/>${framed ? `<rect x="${-w / 2 + m * .06}" y="${-k / 2 + m * .06}" width="${w - m * .12}" height="${k - m * (.06 + b)}" fill="#8fb0c4"/>` : ''}</g>`;
+  }).join('');
+  return `<svg viewBox="-3 -3 ${W + 6} ${H + 6}">${boxes}</svg>`;
+}
+const field = (label, value, set, attrs = {}) => h('label', { class: 'field' }, label, h('input', { type: 'text', value, ...attrs, oninput: e => { set(e.target.value); changed(); } }));
+
+function drawPanel() {
+  const pg = page(), c = cal(), L = layoutOf(pg, st.templates), asp = areaAspect(cur), panel = $('panel'), top = panel.scrollTop;
+  const rows = Array.from({ length: pg.count }, (_, i) => {
+    const use = pg.slots[i], meta = use && ctx.meta(use.id);
+    return h('li', {}, meta ? h('img', { src: ctx.href(use.id), alt: '' }) : h('span', { class: 'noimg' }, i + 1),
+      meta ? h('span', { class: 'row tight' }, h('button', { onclick: () => editImage(i) }, 'Bearbeiten'), h('button', { onclick: () => chooseFor(i), title: 'Anderes Bild wählen' }, 'Ersetzen'),
+        pg.count > 1 && h('button', { class: 'icon', title: 'Mit dem nächsten Bild tauschen', 'aria-label': `Bild ${i + 1} mit dem nächsten tauschen`, onclick: () => { const j = (i + 1) % pg.count; [pg.slots[i], pg.slots[j]] = [pg.slots[j], pg.slots[i]]; changed(); drawPanel(); } }, '⇅'),
+        h('button', { class: 'icon', title: 'Bild entfernen', 'aria-label': `Bild ${i + 1} entfernen`, onclick: () => { pg.slots[i] = null; changed(); drawPanel(); } }, '✕'))
+        : h('button', { onclick: () => chooseFor(i) }, 'Bild wählen …'));
+  });
+  panel.replaceChildren(
+    h('section', {}, h('h3', {}, 'Bilder'),
+      h('div', { class: 'seg', role: 'group', 'aria-label': 'Anzahl Bilder' }, [1, 2, 3, 4].map(n => h('button', { 'aria-pressed': String(n === pg.count), onclick: () => { setCount(cur, n); changed(); drawPanel(); } }, n))),
+      h('ul', { class: 'imgs' }, rows)),
+    h('section', {}, h('h3', {}, 'Anordnung'),
+      h('button', { class: 'primary block', onclick: editCollage }, 'Collage frei gestalten …'),
+      h('div', { class: 'row' }, h('button', { onclick: suggest, title: 'Anordnung ohne Beschnitt, passend zu deinen Bildern' }, '✨ Passgenau'), h('button', { onclick: () => { autoTemplate(cur, true); changed(); drawPanel(); }, title: 'Anderes passendes Template' }, '🎲 Anderes Template')),
+      h('div', { class: 'gallery' }, templatesFor(pg.count, st.templates).map(t => h('button', {
+        class: 'tpl', title: t.name, 'aria-label': 'Template ' + t.name, 'aria-pressed': String(!pg.layout && L.id === t.id), onclick: () => { pg.tpl = t.id; pg.layout = null; changed(); drawPanel(); },
+      }, h('span', { html: miniLayout(t, asp) }), h('small', {}, t.name))))),
+    h('section', {}, h('h3', {}, 'Texte'),
+      field(cur ? 'Überschrift' : 'Titel oben', pg.title, v => { pg.title = v; }, { placeholder: cur ? MONTHS[cur - 1] : 'z. B. Familie Muster', maxlength: 60 }),
+      h('label', { class: 'field' }, 'Bildunterschrift (mehrzeilig möglich)', h('textarea', { rows: 2, maxlength: 500, value: pg.caption, oninput: e => { pg.caption = e.target.value; changed(); } })),
+      cur === 0 ? field('Titel unten ({jahr} = Jahreszahl)', pg.foot, v => { pg.foot = v; }, { placeholder: 'Kalender {jahr}', maxlength: 60 }) : ''),
+    h('section', {}, h('h3', {}, 'Design dieses Blatts'),
+      select([['', `Wie Kalender (${getDesign(c.design).name})`], ...DESIGNS.map(d => [d.id, d.name])], pg.design || '', v => { pg.design = v || null; changed(); drawPanel(); }, { 'aria-label': 'Design dieses Blatts' })));
+  panel.scrollTop = top;
+}
+
+// ---------- Geburtstage ----------
+function birthdaysDialog() {
+  const body = h('tbody'), empty = h('p', { class: 'hint' }, 'Noch keine Einträge. Importiere eine Datei oder lege Einträge von Hand an.');
+  const touched = () => { changed(true); };
+  const row = b => {
+    const upd = (k, v) => {
+      const n = normBirthday({ ...b, [k]: v });
+      if (!n) { toast('Das ergibt kein gültiges Datum oder der Name fehlt.', 'error'); draw(); return; }
+      Object.assign(b, n);
+      touched();
+    };
+    const inp = (k, a) => h('input', { value: b[k] ?? '', onchange: e => upd(k, e.target.value), ...a });
+    return h('tr', {}, h('td', {}, inp('name', { type: 'text', maxlength: 60, 'aria-label': 'Name' })), h('td', {}, inp('day', { type: 'number', min: 1, max: 31, 'aria-label': 'Tag' })), h('td', {}, inp('month', { type: 'number', min: 1, max: 12, 'aria-label': 'Monat' })),
+      h('td', {}, inp('year', { type: 'number', min: 1800, max: 2200, class: 'yr', 'aria-label': 'Jahr' })), h('td', {}, select([['birthday', 'Geburtstag'], ['event', 'Ereignis']], b.type, v => upd('type', v), { 'aria-label': 'Art' })),
+      h('td', {}, h('input', { type: 'checkbox', checked: b.died, 'aria-label': 'Verstorben', onchange: e => upd('died', e.target.checked) })),
+      h('td', {}, h('button', { class: 'icon', 'aria-label': `${b.name} löschen`, onclick: () => { st.birthdays = st.birthdays.filter(x => x !== b); touched(); draw(); } }, '✕')));
+  };
+  const draw = () => { sortBirthdays(st.birthdays); body.replaceChildren(...st.birthdays.map(row)); empty.hidden = st.birthdays.length > 0; };
+  const n = { name: h('input', { type: 'text', placeholder: 'Name', maxlength: 60, 'aria-label': 'Neuer Name' }), date: h('input', { type: 'text', placeholder: 'TT.MM.JJJJ', 'aria-label': 'Datum' }) };
+  const add = async () => {
+    const { parseDate } = await import('./birthdays.js');
+    const b = normBirthday({ ...parseDate(n.date.value), name: n.name.value });
+    if (!b) { toast('Bitte Name und Datum (TT.MM. oder TT.MM.JJJJ) angeben.', 'error'); return; }
+    st.birthdays.push(b);
+    n.name.value = n.date.value = '';
+    n.name.focus();
+    touched();
+    draw();
+  };
+  n.date.addEventListener('keydown', e => { if (e.key === 'Enter') add(); });
+  draw();
+  modal({
+    title: 'Geburtstage und Ereignisse', cls: 'mid',
+    body: h('div', { class: 'pane' },
+      h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => importBirthdays(draw) }, 'Importieren …'), h('button', { onclick: () => download(new Blob([toCsv(st.birthdays)], { type: 'text/csv' }), 'Geburtstage.csv') }, 'Als CSV exportieren'),
+        h('label', { class: 'inline' }, 'Anzeige im Kalender', select([['year', 'Name *Jahrgang'], ['age', 'Name (Alter)'], ['both', 'Name *Jahrgang (Alter)'], ['none', 'nur Name']], st.options.birthYear, v => { st.options.birthYear = v; touched(); }))),
+      h('p', { class: 'hint' }, 'Import: Word-Kalenderblätter (.docx), CSV oder Text (Name;Datum), Kontakte (.vcf), JSON. Mehrere Dateien gleichzeitig sind möglich.'),
+      h('div', { class: 'row' }, n.name, n.date, h('button', { onclick: add }, 'Hinzufügen')), empty,
+      h('div', { class: 'scroll' }, h('table', { class: 'data' }, h('thead', {}, h('tr', {}, ['Name', 'Tag', 'Monat', 'Jahr', 'Art', '†', ''].map(t => h('th', {}, t)))), body))),
+    buttons: [{ label: 'Alle löschen', cls: 'left danger', action: () => { ask('Alle Einträge löschen?', `${st.birthdays.length} Einträge werden unwiderruflich gelöscht.`, 'Löschen', true).then(y => { if (y) { st.birthdays = []; touched(); draw(); } }); return false; } }, { label: 'Fertig', cls: 'primary' }],
+  });
+}
+async function importBirthdays(done) {
+  const files = await pickFiles('.docx,.csv,.txt,.tsv,.vcf,.json', true);
+  if (!files.length) return;
+  let found = [];
+  const bad = [];
+  for (const f of files) try { found.push(...await parseFile(f)); } catch (e) { bad.push(`${f.name}: ${e.message}`); }
+  found = mergeBirthdays([], found).list;
+  if (!found.length) { toast(bad[0] || 'Keine Geburtstage gefunden.', 'error'); return; }
+  const on = new Set(found);
+  modal({
+    title: `${found.length} Einträge gefunden`, cls: 'mid',
+    body: h('div', { class: 'pane' }, bad.length ? h('p', { class: 'warn' }, 'Nicht gelesen: ' + bad.join('; ')) : '', h('p', { class: 'hint' }, 'Abwählen, was nicht übernommen werden soll. Vorhandene Einträge werden nicht verdoppelt.'),
+      h('ul', { class: 'pick' }, found.map(b => h('li', {}, h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: true, onchange: e => (e.target.checked ? on.add(b) : on.delete(b)) }), `${fmtDay(b)} ${b.name}${b.died ? ' †' : ''}${b.year ? ' *' + b.year : ''}`, b.type === 'event' ? h('small', {}, ' Ereignis') : !b.year ? h('small', {}, ' ohne Jahrgang') : ''))))),
+    buttons: [{ label: 'Abbrechen' }, { label: 'Übernehmen', cls: 'primary', action: () => { const r = mergeBirthdays(st.birthdays, [...on]); st.birthdays = r.list; changed(true); done(); toast(`${r.added} neu, ${r.updated} ergänzt`); } }],
+  });
+}
+
+// ---------- Feiertage ----------
+function holidaysDialog() {
+  const list = h('ul', { class: 'plain' }), src = h('p', { class: 'hint' });
+  const draw = () => {
+    const d = st.holidays[cal().year];
+    src.textContent = d ? (d.online ? `Quelle: ${d.source}` : 'Online-Abruf war nicht möglich, die Termine sind berechnet.') : 'Noch nicht geladen.';
+    list.replaceChildren(...(d?.days || []).map(x => h('li', {}, x.date.split('-').reverse().join('.') + '  ' + x.name)));
+  };
+  const tick = (label, get, set) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: get, onchange: e => { set(e.target.checked); changed(true); } }), label);
+  const o = st.options;
+  draw();
+  modal({
+    title: `Feiertage Bayern ${cal().year}`, cls: 'mid',
+    body: h('div', { class: 'pane cols2' }, h('div', {}, src, list, h('button', { onclick: async e => { const b = e.target; b.disabled = true; await loadHolidays(true); draw(); b.disabled = false; } }, 'Neu laden')),
+      h('div', {}, h('h3', {}, 'Nur in Teilen Bayerns'), tick('Mariä Himmelfahrt (15.8.)', o.himmelfahrt, v => { o.himmelfahrt = v; }), tick('Augsburger Friedensfest (8.8.)', o.friedensfest, v => { o.friedensfest = v; }),
+        h('h3', {}, 'Besondere Tage'), SPECIALS.map(([k, l]) => tick(l, o.special[k], v => { o.special[k] = v; })))),
+    buttons: [{ label: 'Fertig', cls: 'primary' }],
+  });
+}
+
+// ---------- Templates ----------
+function templatesDialog() {
+  let count = page().count;
+  const host = h('div', { class: 'gallery big' }), seg = h('div', { class: 'seg' });
+  const area = () => pageGeometry(view(), 1).area;
+  const edit = (t, isNew) => openCollage({
+    title: isNew ? 'Neues Template' : `Template „${t.name}“`, page: null, layout: t, area: area(), ctx, custom: st.templates, askName: isNew ? t.name : undefined,
+    onSave: r => {
+      const n = normTemplate({ ...r.layout, name: r.name || t.name, id: isNew ? 'u-' + uid() : t.id }), i = st.templates.findIndex(x => x.id === n.id);
+      if (i >= 0) st.templates[i] = n; else st.templates.push(n);
+      changed(true); drawPanel(); draw();
+    },
+  });
+  const remove = async t => {
+    if (!await ask('Template löschen?', `„${t.name}“ wird gelöscht. Blätter, die es verwenden, behalten ihre Anordnung.`, 'Löschen', true)) return;
+    for (const c of Object.values(st.calendars)) for (const p of c.pages) if (p.tpl === t.id && !p.layout && p.count === t.count) p.layout = normLayout(t);
+    st.templates = st.templates.filter(x => x !== t);
+    changed(true); drawPanel(); draw();
+  };
+  const draw = () => {
+    const a = area(), asp = a.w / a.h;
+    seg.replaceChildren(...[1, 2, 3, 4].map(n => h('button', { 'aria-pressed': String(n === count), onclick: () => { count = n; draw(); } }, `${n} Bild${n > 1 ? 'er' : ''}`)));
+    host.replaceChildren(...templatesFor(count, st.templates).map(t => h('div', { class: 'card' }, h('span', { html: miniLayout(t, asp) }), h('strong', {}, t.name), h('small', {}, t.builtin ? 'Vorlage' : 'Eigenes Template'),
+      h('div', { class: 'row tight' }, t.builtin ? h('button', { onclick: () => edit({ ...clone(t), name: t.name + ' (angepasst)' }, true) }, 'Kopieren und anpassen') : [
+        h('button', { onclick: () => edit(t, false) }, 'Bearbeiten'), h('button', { onclick: async () => { const n = await askText('Umbenennen', 'Name', t.name); if (n) { t.name = n; save(); drawPanel(); draw(); } } }, 'Umbenennen'),
+        h('button', { onclick: () => { st.templates.push(normTemplate({ ...clone(t), id: null, name: t.name + ' (Kopie)' })); save(); drawPanel(); draw(); } }, 'Duplizieren'), h('button', { class: 'danger', onclick: () => remove(t) }, 'Löschen')]))));
+  };
+  draw();
+  modal({
+    title: 'Templates verwalten', cls: 'wide',
+    body: h('div', { class: 'pane' }, h('div', { class: 'row' }, seg, h('button', { class: 'primary', onclick: () => edit({ ...clone(BUILTIN.find(t => t.count === count && !t.slots.some(s => s.r))), name: 'Mein Template' }, true) }, 'Neues Template'), h('span', { class: 'spacer' }),
+      h('button', { onclick: async () => {
+        const [f] = await pickFiles('.json');
+        if (!f) return;
+        try {
+          const l = JSON.parse(await f.text()), ts = (Array.isArray(l) ? l : l.templates || []).map(t => normTemplate({ ...t, id: null })).filter(Boolean);
+          if (!ts.length) throw new Error('Keine Templates gefunden.');
+          st.templates.push(...ts); count = ts[0].count; save(); drawPanel(); draw(); toast(`${ts.length} Template(s) importiert`);
+        } catch (e) { toast('Import fehlgeschlagen: ' + e.message, 'error'); }
+      } }, 'Importieren'),
+      h('button', { onclick: () => (st.templates.length ? download(new Blob([JSON.stringify({ templates: st.templates }, null, 1)], { type: 'application/json' }), 'Kalender-Templates.json') : toast('Noch keine eigenen Templates vorhanden.')) }, 'Exportieren')), host),
+    buttons: [{ label: 'Fertig', cls: 'primary' }],
+  });
+}
+
+// ---------- Daten ----------
+function dataDialog() {
+  modal({
+    title: 'Daten sichern und laden', cls: 'small',
+    body: h('div', { class: 'pane' }, h('p', {}, 'Alles liegt nur in diesem Browser. Lege regelmäßig eine Sicherung an: Wer Browserdaten löscht, löscht auch den Kalender.'),
+      h('button', { class: 'primary block', onclick: () => exclusive(async progress => { progress('Sicherung wird erstellt …'); download(await makeBackup(st), `Kalender-Sicherung-${isoDate(new Date().getFullYear(), new Date().getMonth() + 1, new Date().getDate())}.zip`); return 'Sicherung erstellt'; }) }, 'Sicherung exportieren (ZIP mit Bildern)'),
+      h('button', { class: 'block', onclick: async () => {
+        const [f] = await pickFiles('.zip,application/zip');
+        if (!f || !await ask('Sicherung laden?', 'Der aktuelle Stand mit allen Jahren, Bildern, Geburtstagen und Templates wird ersetzt.', 'Ersetzen', true)) return;
+        exclusive(async progress => {
+          const r = await readBackup(f, (i, n) => progress(`Bild ${i} von ${n} wird geladen …`));
+          st = r.state;
+          cur = 1;
+          await store.saveState(st);
+          await collect();
+          refresh();
+          loadHolidays();
+          return [`Sicherung geladen (${r.images} Bilder${r.missing ? `, ${r.missing} fehlen oder sind beschädigt` : ''})`, r.missing ? 'error' : ''];
+        });
+      } }, 'Sicherung importieren …')),
+    buttons: [{ label: 'Schließen' }],
+  });
+}
+async function collect() { const u = store.usedImages(st); await store.dropImages(store.allImageIds().filter(i => !u.has(i))); }
+
+// ---------- Drucken / PDF ----------
+function printDialog() {
+  let scope = 'all', dpi = '300', stop = false, running = false;
+  const pages = () => (scope === 'one' ? [cur] : [...(cal().cover ? [0] : []), 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  const bar = h('progress', { max: 1, value: 0, hidden: true });
+  const radio = (v, label) => h('label', { class: 'check' }, h('input', { type: 'radio', name: 'scope', checked: scope === v, onchange: () => { scope = v; } }), label);
+  const empty = cal().pages.flatMap((p, i) => ((i || cal().cover) && p.slots.slice(0, p.count).some(s => !s) ? [pageName(i)] : []));
+  const m = modal({
+    title: 'Drucken oder als PDF speichern', cls: 'small',
+    body: h('div', { class: 'pane' }, radio('all', `Ganzer Kalender ${cal().year}`), radio('one', `Nur dieses Blatt (${pageName(cur)})`),
+      empty.length ? h('p', { class: 'warn' }, `Freie Bildplätze bleiben leer: ${empty.join(', ')}`) : '',
+      h('label', { class: 'field' }, 'Auflösung der PDF-Datei', select([['300', '300 dpi (Druckqualität)'], ['200', '200 dpi (kleinere Datei)'], ['120', '120 dpi (zum Verschicken)']], dpi, v => { dpi = v; })), bar,
+      h('p', { class: 'hint' }, 'Im Druckdialog Papier A4, Skalierung 100 % und Ränder „Keine“ einstellen.')),
+    buttons: [
+      { label: 'Drucken …', action: () => { printPages(view(), pages()).catch(e => toast('Drucken fehlgeschlagen: ' + e.message, 'error')); return false; } },
+      { label: 'PDF herunterladen', cls: 'primary', action: () => {
+        if (running) return false;
+        running = true;
+        bar.hidden = false;
+        const v = clone(view()), list = pages();
+        makePdf(v, list, +dpi, (i, n) => { bar.value = i / n; }, () => stop)
+          .then(b => { if (b) { download(b, fileName(v, list) + '.pdf'); toast('PDF erstellt'); } })
+          .catch(e => { console.error(e); toast('PDF fehlgeschlagen: ' + (e.message || e), 'error'); })
+          .finally(() => { running = false; bar.hidden = true; });
+        return false;
+      } }],
+    onclose: () => { stop = true; },
+  });
+  return m;
+}
+
+// ---------- Start ----------
+function wire() {
+  $('year').addEventListener('change', e => setYear(e.target.value));
+  $('yearDown').addEventListener('click', () => setYear(cal().year - 1));
+  $('yearUp').addEventListener('click', () => setYear(cal().year + 1));
+  $('holStatus').addEventListener('click', holidaysDialog);
+  for (const [id, fn] of Object.entries({ bPhotos: distributeDialog, bBirthdays: birthdaysDialog, bTemplates: templatesDialog, bData: dataDialog, bPrint: printDialog })) $(id).addEventListener('click', fn);
+  $('prev').addEventListener('click', () => goto(cur - 1));
+  $('next').addEventListener('click', () => goto(cur + 1));
+  const sheets = $('sheets');
+  sheets.addEventListener('click', e => { const g = e.target.closest('[data-slot]'); if (g) editImage(+g.dataset.slot); });
+  addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') { e.preventDefault(); if (!document.querySelector('dialog[open]')) printDialog(); return; }
+    if (document.querySelector('dialog[open]') || e.target.matches('input,select,textarea') || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.key === 'PageDown') { e.preventDefault(); goto(cur + 1); }
+    if (e.key === 'PageUp') { e.preventDefault(); goto(cur - 1); }
+  });
+  // Dateien ablegen: auf einen Rahmen oder irgendwo aufs Blatt. Außerhalb nur das Öffnen im Browser verhindern.
+  const over = e => { if (e.dataTransfer?.types.includes('Files')) { e.preventDefault(); for (const g of sheets.querySelectorAll('.drop')) g.classList.remove('drop'); e.target.closest?.('[data-slot]')?.classList.add('drop'); } };
+  addEventListener('dragover', over);
+  addEventListener('drop', e => {
+    if (!e.dataTransfer?.files.length) return;
+    e.preventDefault();
+    for (const g of sheets.querySelectorAll('.drop')) g.classList.remove('drop');
+    if (document.querySelector('dialog[open]') || !e.target.closest?.('#sheets')) return;
+    const g = e.target.closest('[data-slot]'), pg = page(), free = pg.slots.slice(0, pg.count).findIndex(s => !s);
+    addPhotos(g ? +g.dataset.slot : Math.max(0, free), [...e.dataTransfer.files]);
+  });
+  addEventListener('online', () => loadHolidays());
+}
+
+// Nur ein Tab darf schreiben, sonst überschreiben sich zwei Tabs gegenseitig den Stand.
+function soleTab() {
+  if (!navigator.locks) return Promise.resolve();
+  return new Promise(res => {
+    const hold = () => { res(); return new Promise(() => {}); };
+    navigator.locks.request('kalender-app', { ifAvailable: true }, lock => {
+      if (lock) return hold();
+      $('sheets').replaceChildren(h('p', { class: 'warn' }, 'Die Kalender-App ist bereits in einem anderen Tab geöffnet. Bitte dort weiterarbeiten oder den anderen Tab schließen, dann geht es hier automatisch weiter.'));
+      navigator.locks.request('kalender-app', () => { $('sheets').replaceChildren(); return hold(); });
+    });
+  });
+}
+
+async function start() {
+  await soleTab();
+  try {
+    await store.openDb();
+    await store.loadImages();
+    st = store.normState(await store.loadState());
+    await collect();
+  } catch (e) {
+    console.error(e);
+    $('sheets').innerHTML = `<p class="warn">Der Browser-Speicher ist nicht verfügbar (${esc(e?.message || e)}). Bitte den privaten Modus verlassen oder einen anderen Browser verwenden.</p>`;
+    return;
+  }
+  wire();
+  refresh();
+  loadHolidays();
+  navigator.storage?.persist?.().catch(() => {});
+}
+start();

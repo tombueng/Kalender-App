@@ -1,0 +1,8 @@
+# Private Daten nie veröffentlichen
+_privat/
+*.docx
+*.zip
+*.csv
+*.vcf
+*.pdf
+Thumbs.db

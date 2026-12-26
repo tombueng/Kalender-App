@@ -1,0 +1,156 @@
+// Bild-Anordnungen (Templates). Koordinaten sind Anteile (0..1) des Bildbereichs, r = Drehung in Grad.
+import { num, clamp, uid } from './util.js';
+
+export const FRAMES = [['none', 'Ohne Rahmen'], ['thin', 'Feine Linie'], ['white', 'Weißer Rand'], ['polaroid', 'Polaroid']];
+export const SHAPES = [['rect', 'Rechteck'], ['ellipse', 'Oval'], ['hexagon', 'Sechseck'], ['heart', 'Herz']];
+
+const S = (x, y, w, h, o = {}) => ({ x, y, w, h, r: 0, frame: 'none', shape: 'rect', rad: 0, shadow: false, z: 0, ...o });
+const P = (x, y, w, h, r, z = 0) => S(x, y, w, h, { r, z, frame: 'polaroid', shadow: true });
+const W = (x, y, w, h, r = 0, z = 0) => S(x, y, w, h, { r, z, frame: 'white', shadow: true });
+const T = (id, name, slots, gap = 4) => ({ id, name, count: slots.length, gap, slots, builtin: true });
+const t3 = 1 / 3, t23 = 2 / 3;
+
+export const BUILTIN = [
+  T('1-klassisch', 'Klassisch hoch', [S(.17, 0, .66, 1)], 0),
+  T('1-voll', 'Ganze Fläche', [S(0, 0, 1, 1)], 0),
+  T('1-quer', 'Querformat', [S(0, .1, 1, .8)], 0),
+  T('1-panorama', 'Panorama', [S(0, .22, 1, .56, { rad: 3 })], 0),
+  T('1-rahmen', 'Passepartout', [W(.1, .04, .8, .92)], 0),
+  T('1-polaroid', 'Polaroid', [P(.2, .02, .6, .94, -3)], 0),
+  T('1-oval', 'Oval', [S(.12, .02, .76, .96, { shape: 'ellipse' })], 0),
+  T('1-rund', 'Runde Ecken', [S(.06, .02, .88, .96, { rad: 12 })], 0),
+
+  T('2-hoch', 'Zwei Hochformate', [S(.04, .06, .44, .88), S(.52, .06, .44, .88)]),
+  T('2-neben', 'Nebeneinander', [S(0, 0, .5, 1), S(.5, 0, .5, 1)]),
+  T('2-unter', 'Untereinander', [S(0, 0, 1, .5), S(0, .5, 1, .5)]),
+  T('2-gross-klein', 'Groß und schmal', [S(0, 0, .66, 1), S(.66, 0, .34, 1)]),
+  T('2-schmal-gross', 'Schmal und groß', [S(0, 0, .34, 1), S(.34, 0, .66, 1)]),
+  T('2-versetzt', 'Versetzt', [S(0, 0, .5, .84), S(.5, .16, .5, .84)]),
+  T('2-diagonal', 'Überlappend', [W(.01, .01, .62, .62), W(.37, .37, .62, .62, 0, 1)], 0),
+  T('2-polaroid', 'Zwei Polaroids', [P(.05, .06, .46, .78, -6), P(.49, .14, .46, .78, 5, 1)], 0),
+  T('2-bildimbild', 'Bild im Bild', [S(0, 0, 1, 1), W(.63, .58, .34, .39, 0, 1)], 0),
+
+  T('3-links', 'Groß links', [S(0, 0, .62, 1), S(.62, 0, .38, .5), S(.62, .5, .38, .5)]),
+  T('3-rechts', 'Groß rechts', [S(0, 0, .38, .5), S(.38, 0, .62, 1), S(0, .5, .38, .5)]),
+  T('3-oben', 'Groß oben', [S(0, 0, 1, .6), S(0, .6, .5, .4), S(.5, .6, .5, .4)]),
+  T('3-unten', 'Groß unten', [S(0, 0, .5, .4), S(.5, 0, .5, .4), S(0, .4, 1, .6)]),
+  T('3-spalten', 'Drei Spalten', [S(0, .04, t3, .92), S(t3, .04, t3, .92), S(t23, .04, t3, .92)]),
+  T('3-treppe', 'Treppe', [S(0, 0, t3, .76), S(t3, .12, t3, .76), S(t23, .24, t3, .76)]),
+  T('3-zeilen', 'Drei Streifen', [S(0, 0, 1, t3), S(0, t3, 1, t3), S(0, t23, 1, t3)]),
+  T('3-polaroid', 'Polaroid-Fächer', [P(.01, .1, .4, .68, -9), P(.59, .1, .4, .68, 9, 1), P(.29, .16, .42, .74, 1, 2)], 0),
+  T('3-dreieck', 'Gestreut', [W(.02, .02, .5, .5, -4), W(.48, .1, .5, .5, 4, 1), W(.22, .48, .54, .5, -1, 2)], 0),
+  T('3-medaillon', 'Medaillon', [S(0, 0, .5, 1), S(.5, 0, .5, 1), S(.3, .27, .4, .46, { shape: 'ellipse', frame: 'white', shadow: true, z: 1 })], 3),
+
+  T('4-raster', 'Raster 2 × 2', [S(0, 0, .5, .5), S(.5, 0, .5, .5), S(0, .5, .5, .5), S(.5, .5, .5, .5)]),
+  T('4-spalten', 'Vier Hochformate', [S(0, .12, .25, .76), S(.25, .12, .25, .76), S(.5, .12, .25, .76), S(.75, .12, .25, .76)], 6),
+  T('4-links', 'Groß links', [S(0, 0, .66, 1), S(.66, 0, .34, t3), S(.66, t3, .34, t3), S(.66, t23, .34, t3)]),
+  T('4-oben', 'Groß oben', [S(0, 0, 1, .64), S(0, .64, t3, .36), S(t3, .64, t3, .36), S(t23, .64, t3, .36)]),
+  T('4-unten', 'Groß unten', [S(0, 0, t3, .36), S(t3, 0, t3, .36), S(t23, 0, t3, .36), S(0, .36, 1, .64)]),
+  T('4-windrad', 'Windrad', [S(0, 0, .6, .42), S(.6, 0, .4, .58), S(0, .42, .4, .58), S(.4, .58, .6, .42)]),
+  T('4-mosaik', 'Mosaik', [S(0, 0, .42, .62), S(.42, 0, .58, .45), S(0, .62, .42, .38), S(.42, .45, .58, .55)]),
+  T('4-wellen', 'Welle', [S(0, 0, .25, .78), S(.25, .22, .25, .78), S(.5, 0, .25, .78), S(.75, .22, .25, .78)]),
+  T('4-polaroid', 'Polaroid-Wand', [P(.04, .0, .4, .52, -5), P(.55, .02, .4, .52, 4, 1), P(.08, .47, .4, .52, 3, 2), P(.52, .47, .4, .52, -4, 3)], 0),
+  T('4-tisch', 'Fotos auf dem Tisch', [W(.0, .04, .52, .48, -5), W(.47, .02, .5, .48, 3, 1), W(.03, .48, .5, .48, 4, 2), W(.48, .46, .5, .5, -3, 3)], 0),
+];
+
+export function normSlot(s = {}) {
+  s = s && typeof s === 'object' ? s : {};
+  const pick = (list, v) => (list.some(([k]) => k === v) ? v : list[0][0]);
+  return {
+    x: num(s.x, 0, -1, 2), y: num(s.y, 0, -1, 2), w: num(s.w, .5, .04, 2), h: num(s.h, .5, .04, 2), r: num(s.r, 0, -360, 360),
+    frame: pick(FRAMES, s.frame), shape: pick(SHAPES, s.shape), rad: num(s.rad, 0, 0, 60), shadow: !!s.shadow, z: Math.round(num(s.z, 0, -99, 99)),
+  };
+}
+export function normLayout(l) {
+  if (!l || !Array.isArray(l.slots) || !l.slots.length) return null;
+  const slots = l.slots.slice(0, 4).map(normSlot);
+  return { count: slots.length, gap: num(l.gap, 4, 0, 30), slots };
+}
+export function normTemplate(t) {
+  const l = normLayout(t);
+  if (!l) return null;
+  return { ...l, id: typeof t.id === 'string' && /^u-[\w-]{1,60}$/.test(t.id) ? t.id : 'u-' + uid(), name: String(t.name || 'Eigenes Template').slice(0, 60) };
+}
+
+export const templatesFor = (count, custom = []) => [...custom, ...BUILTIN].filter(t => t.count === count);
+export const findTemplate = (id, custom = []) => BUILTIN.find(t => t.id === id) || custom.find(t => t.id === id);
+export function layoutOf(page, custom) {
+  if (page.layout && page.layout.slots.length === page.count) return page.layout;
+  const t = findTemplate(page.tpl, custom);
+  return t && t.count === page.count ? t : templatesFor(page.count)[0];
+}
+
+// Wählt ein Template, das zu den Bildformaten passt und bei den Nachbarn (avoid) noch nicht vorkommt.
+export function chooseTemplate(count, aspects, areaAspect, avoid = [], custom = [], rnd = Math.random) {
+  const scored = templatesFor(count, custom).map(t => {
+    let s = rnd() * .45;
+    t.slots.forEach((sl, i) => { if (aspects[i]) s += Math.abs(Math.log(sl.w / sl.h * areaAspect / aspects[i])) / count; });
+    const near = avoid.lastIndexOf(t.id);
+    if (near >= 0) s += 2 / (avoid.length - near) + .4;
+    return { t, s };
+  });
+  return scored.sort((a, b) => a.s - b.s)[0].t.id;
+}
+
+// ---- Passgenaue Collagen: alle Schnittbäume durchrechnen, Bilder bleiben unbeschnitten. ----
+// Mit Abstand g gilt für jeden Teilbaum exakt: Breite = a · Höhe + b (alles in mm).
+export function exactLayouts(aspects, W, H, gap = 4) {
+  const memo = new Map();
+  const trees = ids => { // ids: aufsteigend sortierte Indizes
+    const k = ids.join();
+    if (memo.has(k)) return memo.get(k);
+    const out = [];
+    if (ids.length === 1) { const a = aspects[ids[0]]; out.push({ leaf: ids[0], a, b: gap * (1 - a) }); }
+    else for (let mask = 1; mask < (1 << ids.length) - 1; mask++) {
+      const A = trees(ids.filter((_, i) => mask >> i & 1)), B = trees(ids.filter((_, i) => !(mask >> i & 1)));
+      for (const p of A) for (const q of B) {
+        out.push({ dir: 'h', p, q, a: p.a + q.a, b: p.b + q.b });
+        const a = 1 / (1 / p.a + 1 / q.a);
+        out.push({ dir: 'v', p, q, a, b: a * (p.b / p.a + q.b / q.a) });
+      }
+    }
+    memo.set(k, out);
+    return out;
+  };
+  const place = (n, x, y, w, h, out) => {
+    if ('leaf' in n) out[n.leaf] = S(x / W, y / H, w / W, h / H);
+    else if (n.dir === 'h') { const v = n.p.a * h + n.p.b; place(n.p, x, y, v, h, out); place(n.q, x + v, y, w - v, h, out); }
+    else { const v = (w - n.p.b) / n.p.a; place(n.p, x, y, w, v, out); place(n.q, x, y + v, w, h - v, out); }
+    return out;
+  };
+  const seen = new Set();
+  const list = trees(aspects.map((_, i) => i)).map(t => {
+    const h = Math.min(H, (W - t.b) / t.a), w = t.a * h + t.b;
+    const slots = place(t, (W - w) / 2, (H - h) / 2, w, h, []);
+    const areas = slots.map(s => s.w * s.h);
+    return { slots, gap, count: slots.length, score: w * h / W / H * (Math.min(...areas) / Math.max(...areas)) ** .3 };
+  });
+  const good = list.filter(l => l.slots.every(s => s.w * W > 2 * gap + 4 && s.h * H > 2 * gap + 4));
+  if (!good.length) return gap > 0 ? exactLayouts(aspects, W, H, 0) : list.slice(0, 1); // extreme Panoramen: ohne Abstand
+  return good.sort((a, b) => b.score - a.score).filter(l => {
+    const k = l.slots.map(s => [s.w, s.h].map(v => v.toFixed(2))).join('|');
+    return !seen.has(k) && seen.add(k);
+  }).slice(0, 24);
+}
+
+// Locker gestreute Fotos, jedes Mal anders. Aus mehreren Würfen gewinnt der mit der geringsten Überdeckung.
+export function scatterLayout(aspects, areaAspect, rnd = Math.random) {
+  const cover = l => l.slots.reduce((sum, a, i) => l.slots.slice(i + 1).reduce((s, b) =>
+    s + Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)), sum), 0);
+  return Array.from({ length: 10 }, () => throwPhotos(aspects, areaAspect, rnd)).sort((a, b) => cover(a) - cover(b))[0];
+}
+function throwPhotos(aspects, areaAspect, rnd) {
+  const n = aspects.length;
+  const spots = { 1: [[.5, .5]], 2: [[.3, .42], [.7, .58]], 3: [[.27, .32], [.73, .36], [.5, .7]], 4: [[.27, .28], [.73, .27], [.28, .73], [.72, .72]] }[n].slice();
+  for (let i = spots.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [spots[i], spots[j]] = [spots[j], spots[i]]; }
+  const area = { 1: .62, 2: .34, 3: .26, 4: .23 }[n], frame = rnd() < .5 ? 'polaroid' : 'white';
+  const slots = aspects.map((a, i) => {
+    const rel = a / areaAspect;
+    let w = Math.sqrt(area * rel), h = area / w;
+    const f = Math.min(1, .86 / Math.max(w, h));
+    w *= f; h *= f;
+    const cx = clamp(spots[i][0] + (rnd() - .5) * .08, w / 2 + .02, .98 - w / 2), cy = clamp(spots[i][1] + (rnd() - .5) * .08, h / 2 + .02, .98 - h / 2);
+    return S(cx - w / 2, cy - h / 2, w, h, { r: Math.round((rnd() - .5) * 16 * 2) / 2, frame, shadow: true, z: Math.floor(rnd() * 20) });
+  });
+  return { slots, gap: 0, count: n };
+}

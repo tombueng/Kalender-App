@@ -1,0 +1,264 @@
+// Ein Renderer für alles: Bildschirm, Druck und PDF nutzen dasselbe SVG (Einheit 1/10 mm).
+import { esc, MONTHS, WD_LONG, WD_SHORT, daysInMonth, weekday, isoDate, isLeap } from './util.js';
+import { getDesign } from './designs.js';
+import { layoutOf } from './layouts.js';
+import { birthdayLabel } from './birthdays.js';
+import { specialDays } from './holidays.js';
+
+const f = n => +n.toFixed(2);
+let mctx;
+const widths = new Map();
+export function measure(text, font, weight, size) {
+  const k = weight + font + '|' + text;
+  let w = widths.get(k);
+  if (w === undefined) {
+    mctx ||= document.createElement('canvas').getContext('2d');
+    mctx.font = `${weight} 100px ${font}`;
+    w = mctx.measureText(text).width / 100;
+    if (widths.size > 20000) widths.clear();
+    widths.set(k, w);
+  }
+  return w * size;
+}
+const textEl = (x, y, s, font, weight, size, fill, anchor = 'start') =>
+  `<text x="${f(x)}" y="${f(y)}" font-family="${esc(font)}" font-weight="${weight}" font-size="${f(size)}" fill="${fill}" text-anchor="${anchor}">${esc(s)}</text>`;
+function fitted(x, y, s, font, weight, size, maxW, fill, anchor = 'middle') {
+  const w = measure(s, font, weight, size);
+  return textEl(x, y, s, font, weight, w > maxW ? size * maxW / w : size, fill, anchor);
+}
+
+// ---------- Bilder ----------
+export function shapePath(shape, w, h, rad = 0) { // zentriert um 0/0
+  const x = -w / 2, y = -h / 2;
+  if (shape === 'ellipse') return `M${f(x)} 0A${f(w / 2)} ${f(h / 2)} 0 1 1 ${f(-x)} 0A${f(w / 2)} ${f(h / 2)} 0 1 1 ${f(x)} 0Z`;
+  if (shape === 'hexagon') return `M${f(x)} 0L${f(x / 2)} ${f(y)}H${f(-x / 2)}L${f(-x)} 0L${f(-x / 2)} ${f(-y)}H${f(x / 2)}Z`;
+  if (shape === 'heart') {
+    const p = (a, b) => `${f(x + a * w)} ${f(y + b * h)}`;
+    return `M${p(.5, 1)}C${p(.36, .86)} ${p(0, .62)} ${p(0, .3)}C${p(0, .1)} ${p(.13, 0)} ${p(.27, 0)}C${p(.38, 0)} ${p(.46, .06)} ${p(.5, .16)}C${p(.54, .06)} ${p(.62, 0)} ${p(.73, 0)}C${p(.87, 0)} ${p(1, .1)} ${p(1, .3)}C${p(1, .62)} ${p(.64, .86)} ${p(.5, 1)}Z`;
+  }
+  const r = Math.min(rad, w / 2, h / 2);
+  if (!r) return `M${f(x)} ${f(y)}H${f(-x)}V${f(-y)}H${f(x)}Z`;
+  return `M${f(x + r)} ${f(y)}H${f(-x - r)}A${f(r)} ${f(r)} 0 0 1 ${f(-x)} ${f(y + r)}V${f(-y - r)}A${f(r)} ${f(r)} 0 0 1 ${f(-x - r)} ${f(-y)}H${f(x + r)}A${f(r)} ${f(r)} 0 0 1 ${f(x)} ${f(-y - r)}V${f(y + r)}A${f(r)} ${f(r)} 0 0 1 ${f(x + r)} ${f(y)}Z`;
+}
+
+// Außen- und Innenmaß (Bildfläche) eines Rahmens in 1/10 mm
+export function slotBox(slot, area, gap = 0) {
+  const g = Math.min(gap * 10, slot.w * area.w * .5, slot.h * area.h * .5);
+  const w = slot.w * area.w - g, h = slot.h * area.h - g, m = Math.min(w, h);
+  let iw = w, ih = h, oy = 0;
+  if (slot.frame === 'white') { iw = w - m * .08; ih = h - m * .08; }
+  if (slot.frame === 'polaroid' && slot.shape === 'rect') { iw = w - m * .1; ih = h - m * .23; oy = -m * .065; }
+  else if (slot.frame === 'polaroid') { iw = w - m * .1; ih = h - m * .1; }
+  return { cx: area.x + (slot.x + slot.w / 2) * area.w, cy: area.y + (slot.y + slot.h / 2) * area.h, w, h, iw, ih, oy };
+}
+
+/** Lage des (zugeschnittenen) Bildes im Rahmen W×H. Verschiebung wird im Füllmodus so begrenzt, dass keine Lücke entsteht. */
+export function placeImage(im, meta, W, H) {
+  const [cx, cy, cw, ch] = im.crop;
+  const sw = cw * meta.w, sh = ch * meta.h, t = im.rot * Math.PI / 180;
+  const c = Math.abs(Math.cos(t)), s = Math.abs(Math.sin(t));
+  const needW = W * c + H * s, needH = W * s + H * c;
+  const base = im.fit === 'contain' ? Math.min(W / (sw * c + sh * s), H / (sw * s + sh * c)) : Math.max(needW / sw, needH / sh);
+  const k = base * im.scale;
+  let dx = im.dx * W, dy = im.dy * H;
+  if (im.fit !== 'contain' && im.scale >= 1) {
+    const C = Math.cos(t), S = Math.sin(t);
+    const mx = Math.max(0, (sw * k - needW) / 2), my = Math.max(0, (sh * k - needH) / 2);
+    const u = Math.min(mx, Math.max(-mx, dx * C + dy * S)), v = Math.min(my, Math.max(-my, -dx * S + dy * C));
+    dx = u * C - v * S;
+    dy = u * S + v * C;
+  }
+  return { w: sw * k, h: sh * k, dx, dy, k, crop: [cx * meta.w, cy * meta.h, sw, sh] };
+}
+
+export function imageMarkup(im, meta, href, W, H) {
+  const p = placeImage(im, meta, W, H), [x, y, w, h] = p.crop;
+  return `<g transform="translate(${f(p.dx)} ${f(p.dy)}) rotate(${f(im.rot)}) scale(${im.flip ? -1 : 1} 1)">`
+    + `<svg x="${f(-p.w / 2)}" y="${f(-p.h / 2)}" width="${f(p.w)}" height="${f(p.h)}" viewBox="${f(x)} ${f(y)} ${f(w)} ${f(h)}" preserveAspectRatio="none" overflow="hidden">`
+    + `<image href="${esc(href)}" width="${meta.w}" height="${meta.h}" preserveAspectRatio="none"/></svg></g>`;
+}
+
+export function slotsMarkup(layout, page, area, ctx, prefix, screen) {
+  return layout.slots.map((s, i) => ({ s, i })).sort((a, b) => a.s.z - b.s.z || a.i - b.i).map(({ s, i }) => {
+    const im = page?.slots[i], meta = im && ctx.meta(im.id), href = meta && ctx.href(im.id);
+    if (!href && !screen) return '';
+    const b = slotBox(s, area, layout.gap), id = `${prefix}s${i}`;
+    const outer = shapePath(s.shape, b.w, b.h, s.rad * 10), inner = shapePath(s.shape, b.iw, b.ih, Math.max(0, s.rad * 10 - (b.w - b.iw) / 2));
+    let g = `<g data-slot="${i}" class="slot" transform="translate(${f(b.cx)} ${f(b.cy)}) rotate(${f(s.r)})">`;
+    if (s.shadow) for (const [o, a] of [[14, .07], [9, .1], [5, .12]]) g += `<path d="${outer}" transform="translate(${o * .7} ${o})" fill="#000" fill-opacity="${a}"/>`;
+    if (s.frame === 'white' || s.frame === 'polaroid') g += `<path d="${outer}" fill="#fff" stroke="#c9c9c9" stroke-width="1.5"/>`;
+    g += `<clipPath id="${id}"><path d="${inner}"/></clipPath><g transform="translate(0 ${f(b.oy)})">`;
+    if (href) g += `<g clip-path="url(#${id})">${imageMarkup(im, meta, href, b.iw, b.ih)}</g>`;
+    else {
+      const z = Math.min(b.iw, b.ih, 500);
+      g += `<path class="empty" d="${inner}" fill="#e9edf0" stroke="#a9b4bd" stroke-width="4" stroke-dasharray="18 12"/>`
+        + `<text y="${f(z * .06)}" text-anchor="middle" font-family="sans-serif" font-size="${f(z * .17)}" fill="#66737e">+ Bild ${i + 1}</text>`;
+    }
+    if (s.frame === 'thin') g += `<path d="${inner}" fill="none" stroke="#222" stroke-width="4"/>`;
+    g += '</g>';
+    if (s.frame === 'polaroid' && s.shape === 'rect' && im?.text) {
+      const strip = (b.h - b.ih) / 2 - b.oy;
+      g += fitted(0, b.h / 2 - strip * .32, im.text, getDesign('geburtstag').titleFont, 400, strip * .5, b.iw, '#222');
+    }
+    return g + '</g>';
+  }).join('');
+}
+
+// ---------- Tagesdaten ----------
+export function dayMap(state) {
+  const y = state.year, map = new Map();
+  const add = (date, item) => { if (!map.has(date)) map.set(date, []); map.get(date).push(item); };
+  const o = state.options;
+  const hol = (state.holidays[y]?.days || []).filter(d => (o.friedensfest || !/friedensfest/i.test(d.name)) && (o.himmelfahrt || !/mari(ä|ae) himmelfahrt/i.test(d.name)));
+  for (const d of hol) add(d.date, { text: d.name, kind: 'holiday' });
+  const taken = new Set(hol.map(d => d.date + d.name));
+  for (const d of specialDays(y, o.special)) if (!taken.has(d.date + d.name)) add(d.date, { text: d.name, kind: 'special' });
+  for (const b of state.birthdays) {
+    if (b.year && b.year > y) continue;
+    const leap = b.month === 2 && b.day === 29 && !isLeap(y);
+    add(isoDate(y, b.month, leap ? 28 : b.day), { text: birthdayLabel(b, y, o.birthYear) + (leap ? ' (29.2.)' : ''), kind: b.type });
+  }
+  return map;
+}
+
+// ---------- Text in Zellen ----------
+export function wrapCell(texts, w, h, firstX, firstH, font, weight, max, min) {
+  for (let size = max; ; size = Math.max(min, size - 2)) {
+    const lh = size * 1.14, lines = [];
+    let ok = true;
+    texts.forEach((t, ti) => {
+      // erste Zeile steht neben der Tageszahl, danach volle Breite
+      let cur = null;
+      const start = () => ({ ti, s: '', x: lines.length ? 0 : firstX });
+      cur = start();
+      for (const word of t.split(' ')) {
+        const avail = () => w - cur.x;
+        const trial = cur.s ? cur.s + ' ' + word : word;
+        if (measure(trial, font, weight, size) <= avail()) { cur.s = trial; continue; }
+        if (cur.s || cur.x) { lines.push(cur); cur = start(); }
+        let rest = word;
+        while (measure(rest, font, weight, size) > w) {
+          ok = false;
+          let n = rest.length - 1;
+          while (n > 1 && measure(rest.slice(0, n), font, weight, size) > w) n--;
+          if (size > min || rest.length < 2) break;
+          lines.push({ ...cur, s: rest.slice(0, n) });
+          cur = start();
+          rest = rest.slice(n);
+        }
+        cur.s = rest;
+      }
+      lines.push(cur);
+    });
+    const max_ = 1 + Math.floor((h - firstH) / lh + .001);
+    if (lines.length > max_) ok = false;
+    if (ok || size <= min) {
+      const cut = lines.length > max_;
+      if (cut) { lines.length = Math.max(1, max_); lines.at(-1).s = lines.at(-1).s.replace(/.?$/, '…'); }
+      return { size, lh, lines, cut };
+    }
+  }
+}
+
+function cell(x, y, w, h, d, y4, m, D, days, numSize, maxText = 40) {
+  const items = days.get(isoDate(y4, m, d)) || [], wd = weekday(y4, m, d);
+  const has = k => items.some(i => i.kind === k);
+  const bg = has('birthday') ? D.bdayBg : has('event') ? D.eventBg : has('holiday') && D.holidayBg ? D.holidayBg : wd > 4 && D.weekendBg ? D.weekendBg : D.cellBg;
+  const lit = has('birthday') ? D.bdayInk : has('event') ? D.eventInk : null;
+  let red = D.red;
+  if (lit && D.id === 'nacht') red = lit; // Kontrast auf hellen Feldern
+  const ink = lit && D.id === 'nacht' ? lit : D.ink;
+  const pad = Math.min(16, w * .05), nw = measure(String(d), D.numFont, D.numWeight, numSize);
+  let s = `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" fill="${bg}"/>`;
+  s += textEl(x + pad, y + numSize * 1.0, String(d), D.numFont, D.numWeight, numSize, has('holiday') || wd === 6 ? red : ink);
+  if (items.length) {
+    const max = Math.min(numSize * .9, maxText), wrap = texts => wrapCell(texts, w - 2 * pad, h - numSize * .1 - 6, nw + numSize * .3, numSize * 1.06, D.textFont, D.textWeight, max, 15);
+    let fit = wrap(items.map(i => i.text));
+    if (items.length > 2 && fit.size < 26) { // viele Einträge: fortlaufend statt je Zeile, wenn das größer lesbar ist
+      const flow = wrap([items.map(i => i.text).join(', ')]);
+      if (flow.size > fit.size || !flow.cut && fit.cut) { fit = flow; for (const l of fit.lines) l.ti = items.length - 1; }
+    }
+    const color = { holiday: red, special: lit && D.id === 'nacht' ? lit : D.specialInk, birthday: D.bdayInk, event: has('birthday') ? D.bdayInk : D.eventInk };
+    fit.lines.forEach((l, i) => { s += textEl(x + pad + l.x, y + numSize + i * fit.lh, l.s, D.textFont, D.textWeight, fit.size, color[items[l.ti].kind]); });
+  }
+  return s;
+}
+
+function table(kind, box, y4, m, D, days, big) {
+  const n = daysInMonth(y4, m), first = weekday(y4, m, 1), weeks = Math.ceil((first + n) / 7);
+  const { x, y, w, h } = box, headBg = i => (Array.isArray(D.headBg) ? D.headBg[i] : D.headBg);
+  const xs = [x], ys = [y];
+  let s = '';
+  if (kind === 'rows') {
+    const hw = big ? 230 : 135, cw = (w - hw) / weeks, rh = h / 7;
+    for (let i = 0; i <= weeks; i++) xs.push(x + hw + i * cw);
+    for (let i = 1; i <= 7; i++) ys.push(y + i * rh);
+    for (let r = 0; r < 7; r++) {
+      s += `<rect x="${x}" y="${f(y + r * rh)}" width="${hw}" height="${f(rh)}" fill="${headBg(r)}"/>`;
+      s += fitted(x + hw / 2, y + (r + .5) * rh + (big ? 26 : 18), WD_SHORT[r], D.headFont, D.headWeight, big ? 78 : 54, hw * .85, r === 6 && headBg(r) === D.cellBg ? D.red : D.headInk);
+      for (let c = 0; c < weeks; c++) {
+        const d = c * 7 + r - first + 1, X = x + hw + c * cw, Y = y + r * rh;
+        s += d < 1 || d > n ? `<rect x="${f(X)}" y="${f(Y)}" width="${f(cw)}" height="${f(rh)}" fill="${D.emptyBg}"/>` : cell(X, Y, cw, rh, d, y4, m, D, days, big ? 66 : 42, big ? 60 : 40);
+      }
+    }
+  } else {
+    const hh = big ? 150 : 72, cw = w / 7, rh = (h - hh) / weeks;
+    ys.push(y + hh);
+    for (let i = 1; i <= 7; i++) xs.push(x + i * cw);
+    for (let i = 1; i <= weeks; i++) ys.push(y + hh + i * rh);
+    const size = Math.min(big ? 66 : 42, ...WD_LONG.map(t => cw * .88 / measure(t, D.headFont, D.headWeight, 1)));
+    for (let c = 0; c < 7; c++) {
+      s += `<rect x="${f(x + c * cw)}" y="${y}" width="${f(cw)}" height="${hh}" fill="${headBg(c)}"/>`;
+      s += textEl(x + (c + .5) * cw, y + hh / 2 + size * .33, WD_LONG[c], D.headFont, D.headWeight, size, c === 6 && D.headInk === D.ink ? D.red : D.headInk, 'middle');
+      for (let r = 0; r < weeks; r++) {
+        const d = r * 7 + c - first + 1, X = x + c * cw, Y = y + hh + r * rh;
+        s += d < 1 || d > n ? `<rect x="${f(X)}" y="${f(Y)}" width="${f(cw)}" height="${f(rh)}" fill="${D.emptyBg}"/>` : cell(X, Y, cw, rh, d, y4, m, D, days, big ? 72 : 44, big ? 60 : 40);
+      }
+    }
+  }
+  const o = D.lineW / 2, st = `stroke="${D.line}" stroke-width="${D.lineW}"`;
+  for (const Y of ys) s += `<path d="M${f(x - o)} ${f(Y)}H${f(x + w + o)}" ${st}/>`;
+  if (D.inner === 'all') for (const X of xs) s += `<path d="M${f(X)} ${f(y)}V${f(y + h)}" ${st}/>`;
+  return s;
+}
+
+// ---------- Blätter ----------
+const CAP = 44, CAP_LH = 54;
+export function captionLines(text, font, width) {
+  const out = [];
+  for (const para of text.trim().split('\n')) {
+    let cur = '';
+    for (const word of para.trim().split(/\s+/)) {
+      const t = cur ? cur + ' ' + word : word;
+      if (cur && measure(t, font, 400, CAP) > width) { out.push(cur); cur = word; } else cur = t;
+    }
+    if (cur) out.push(cur);
+  }
+  return out.slice(0, 8);
+}
+export function pageGeometry(state, p) {
+  const page = state.pages[p], cover = p === 0, D = getDesign(page.design || state.design, Math.max(0, p - 1));
+  const kind = state.table === 'auto' ? D.table : state.table;
+  const lines = captionLines(page.caption, D.capFont, state.format === 'quer' ? 2650 : 1820), capH = lines.length ? lines.length * CAP_LH + 30 : 0;
+  const capAt = bottom => bottom - 14 - (lines.length - 1) * CAP_LH; // Grundlinie der ersten Zeile
+  if (state.format === 'quer') {
+    return { w: 2970, h: 2100, D, kind, titleY: 300, titleSize: 260, area: { x: 160, y: 390, w: 2650, h: (cover ? 1290 : 1570) - capH }, lines, capY: capAt(cover ? 1680 : 1960), footY: 1910, table: { x: 160, y: 150, w: 2650, h: 1800 } };
+  }
+  const th = kind === 'rows' ? 735 : 880, ty = 2875 - th;
+  return { w: 2100, h: 2970, D, kind, titleY: 260, titleSize: 215, area: { x: 140, y: 340, w: 1820, h: (cover ? 2360 : ty - 30) - 340 - capH }, lines, capY: capAt(cover ? 2360 : ty - 30), footY: 2700, table: { x: 140, y: ty, w: 1820, h: th } };
+}
+
+/** Liefert 1–2 SVG-Blätter für Seite p (0 = Deckblatt, 1–12 = Monate). ctx: {meta(id), href(id)} */
+export function renderPage(state, p, ctx, { prefix = 'x', screen = false, days = dayMap(state) } = {}) {
+  const page = state.pages[p], G = pageGeometry(state, p), { D, w, h, area } = G, cover = p === 0, pre = `${prefix}p${p}`;
+  const title = page.title || (cover ? '' : MONTHS[p - 1]);
+  const wrap = (inner, part) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w / 10}mm" height="${h / 10}mm" data-page="${p}">`
+    + `<rect width="${w}" height="${h}" fill="${D.bg}"/>${D.deco ? D.deco(w, h, Math.max(0, p - 1), pre + part) : ''}${inner}</svg>`;
+  let s = title ? fitted(w / 2, G.titleY, title, D.titleFont, D.titleWeight, G.titleSize, w - 420, D.titleColor) : '';
+  s += slotsMarkup(layoutOf(page, state.templates), page, area, ctx, pre, screen);
+  G.lines.forEach((l, i) => { s += fitted(w / 2, G.capY + i * CAP_LH, l, D.capFont, 400, CAP, area.w, D.capColor); });
+  if (cover) s += fitted(w / 2, G.footY, (page.foot || 'Kalender {jahr}').replaceAll('{jahr}', state.year), D.titleFont, D.titleWeight, G.titleSize, w - 420, D.titleColor);
+  if (cover) return [wrap(s, 'a')];
+  if (state.format === 'quer') return [wrap(s, 'a'), wrap(table(G.kind, G.table, state.year, p, D, days, true), 'b')];
+  return [wrap(s + table(G.kind, G.table, state.year, p, D, days, false), 'a')];
+}
