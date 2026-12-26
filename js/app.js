@@ -2,7 +2,7 @@
 import { h, select, toast, modal, ask, askText, pickFiles, download, debounce, setSvg, clone, clamp, uid, MONTHS, isoDate, daysInMonth, esc } from './util.js';
 import * as store from './store.js';
 import { DESIGNS, getDesign } from './designs.js';
-import { renderPage, dayMap, pageGeometry, slotBox, shapePath, placeImage } from './render.js';
+import { renderPage, dayMap, pageGeometry, slotBox, shapePath, shapeSize, placeImage } from './render.js';
 import { templatesFor, findTemplate, layoutOf, chooseTemplate, exactLayouts, normTemplate, normLayout, BUILTIN } from './layouts.js';
 import { fetchHolidays, fetchFerien, SPECIALS, LAENDER, PARTIAL, landName, landKey } from './holidays.js';
 import { parseFile, mergeBirthdays, normBirthday, sortBirthdays, toCsv, toIcs, fmtDay, parseDate, TYPES, typeLabel } from './birthdays.js';
@@ -191,8 +191,9 @@ function autoTemplate(p, other = false) {
   if (cal().pages[p + 1]) avoid.push(cal().pages[p + 1].tpl);
   if (other) avoid.push(pg.tpl);
   pg.layout = null;
-  pg.tpl = chooseTemplate(pg.count, pageAspects(p), areaAspect(p), avoid, st.templates);
+  pg.tpl = chooseTemplate(pg.count, pageAspects(p), areaAspect(p), avoid, st.templates, Math.random, isKid(p));
 }
+const isKid = p => !!getDesign(cal().pages[p].design || cal().design).kid;
 function setCount(p, n) {
   const pg = cal().pages[p];
   if (pg.count === n) return;
@@ -333,8 +334,8 @@ export function miniLayout(L, asp) {
   const W = 100, H = 100 / asp;
   const boxes = L.slots.map((s, i) => ({ s, i })).sort((a, b) => a.s.z - b.s.z || a.i - b.i).map(({ s }) => {
     const w = s.w * W - 2, k = s.h * H - 2, t = `transform="translate(${(s.x + s.w / 2) * W} ${(s.y + s.h / 2) * H}) rotate(${s.r})"`;
-    const framed = s.frame === 'white' || s.frame === 'polaroid', st = `fill="${framed ? '#fff' : '#8fb0c4'}" stroke="#4d7188" stroke-width="1.2"`;
-    if (s.shape !== 'rect') return `<path ${t} d="${shapePath(s.shape, w, k)}" ${st}/>`;
+    const framed = ['white', 'polaroid', 'tape'].includes(s.frame), st = `fill="${framed ? '#fff' : '#8fb0c4'}" stroke="#4d7188" stroke-width="1.2"`;
+    if (s.shape !== 'rect') { const [a, b] = shapeSize(s.shape, w, k); return `<path ${t} d="${shapePath(s.shape, a, b)}" ${st}/>`; }
     const b = s.frame === 'polaroid' ? .16 : .06, m = Math.min(w, k);
     return `<g ${t}><rect x="${-w / 2}" y="${-k / 2}" width="${w}" height="${k}" rx="${Math.min(s.rad, 8)}" ${st}/>${framed ? `<rect x="${-w / 2 + m * .06}" y="${-k / 2 + m * .06}" width="${w - m * .12}" height="${k - m * (.06 + b)}" fill="#8fb0c4"/>` : ''}</g>`;
   }).join('');
@@ -359,7 +360,7 @@ function drawPanel() {
     h('section', {}, h('h3', {}, 'Anordnung'),
       h('button', { class: 'primary block', onclick: editCollage }, 'Collage frei gestalten …'),
       h('div', { class: 'row' }, h('button', { onclick: suggest, title: 'Anordnung ohne Beschnitt, passend zu deinen Bildern' }, '✨ Passgenau'), h('button', { onclick: () => { autoTemplate(cur, true); changed(); drawPanel(); }, title: 'Anderes passendes Template' }, '🎲 Anderes Template')),
-      h('div', { class: 'gallery' }, templatesFor(pg.count, st.templates).map(t => h('button', {
+      h('div', { class: 'gallery' }, templatesFor(pg.count, st.templates, isKid(cur)).map(t => h('button', {
         class: 'tpl', title: t.name, 'aria-label': 'Template ' + t.name, 'aria-pressed': String(!pg.layout && L.id === t.id), onclick: () => { pg.tpl = t.id; pg.layout = null; changed(); drawPanel(); },
       }, h('span', { html: miniLayout(t, asp) }), h('small', {}, t.name))))),
     h('section', {}, h('h3', {}, 'Texte'),

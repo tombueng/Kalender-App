@@ -34,8 +34,38 @@ const hotDay = (x, y, w, h, m, d, items) => hot(x, y, w, h, 'day', `${d}. ${MONT
 const ghost = (x, y, s, size, fill) => `<text class="ghost" x="${f(x)}" y="${f(y)}" font-family="sans-serif" font-size="${f(size)}" fill="${fill}" fill-opacity=".55" text-anchor="middle">${esc(s)}</text>`;
 
 // ---------- Bilder ----------
+const union = circles => { // Umriss mehrerer Kreise, vom Mittelpunkt aus abgetastet und auf -.5...5 gebracht
+  const pts = Array.from({ length: 144 }, (_, i) => {
+    const t = i * Math.PI / 72, C = Math.cos(t), S = Math.sin(t);
+    const r = Math.max(...circles.map(([x, y, q]) => { const b = x * C + y * S, d = q * q - (x * S - y * C) ** 2; return d < 0 ? 0 : b + Math.sqrt(d); }));
+    return [r * C, r * S];
+  });
+  const [x0, x1, y0, y1] = [0, 1].flatMap(k => [Math.min(...pts.map(p => p[k])), Math.max(...pts.map(p => p[k]))]);
+  return pts.map(([x, y]) => [(x - x0) / (x1 - x0) - .5, (y - y0) / (y1 - y0) - .5]);
+};
+const OUTLINE = {
+  cloud: union([[0, 0, .3], [-.3, .08, .22], [-.12, -.16, .25], [.17, -.12, .23], [.34, .08, .2], [-.12, .14, .2], [.14, .14, .2]]),
+  flower: union([[0, 0, .3], ...[0, 1, 2, 3, 4, 5].map(i => [Math.sin(i * Math.PI / 3) * .3, -Math.cos(i * Math.PI / 3) * .3, .2])]),
+  bear: union([[0, .05, .42], [-.31, -.29, .16], [.31, -.29, .16]]),
+};
+// Figuren behalten ihre Form: höchstens leicht gestreckt
+const PLAYFUL = { star: [.85, 1.2], cloud: [1.1, 1.9], flower: [.85, 1.2], bear: [.88, 1.2], balloon: [.7, 1] };
+export function shapeSize(shape, w, h) {
+  const p = PLAYFUL[shape];
+  return p ? [Math.min(w, h * p[1]), Math.min(h, w / p[0])] : [w, h];
+}
 export function shapePath(shape, w, h, rad = 0) { // zentriert um 0/0
   const x = -w / 2, y = -h / 2;
+  if (OUTLINE[shape]) return 'M' + OUTLINE[shape].map(([a, b]) => `${f(a * w)} ${f(b * h)}`).join('L') + 'Z';
+  if (shape === 'star') { // fünf Zacken, Ecken abgerundet
+    const v = Array.from({ length: 10 }, (_, i) => { const r = i % 2 ? .31 : .53, t = i * Math.PI / 5; return [Math.sin(t) * r / 1.008 * w, (-Math.cos(t) * r + .05) / .96 * h]; });
+    const mix = (a, b, k) => `${f(a[0] + (b[0] - a[0]) * k)} ${f(a[1] + (b[1] - a[1]) * k)}`;
+    return v.map((q, i) => `${i ? 'L' : 'M'}${mix(q, v[(i + 9) % 10], .22)}Q${f(q[0])} ${f(q[1])} ${mix(q, v[(i + 1) % 10], .22)}`).join('') + 'Z';
+  }
+  if (shape === 'balloon') {
+    const p = (a, b) => `${f(x + a * w)} ${f(y + b * h)}`;
+    return `M${p(.5, 1)}C${p(.3, .95)} ${p(0, .68)} ${p(0, .4)}C${p(0, .16)} ${p(.22, 0)} ${p(.5, 0)}C${p(.78, 0)} ${p(1, .16)} ${p(1, .4)}C${p(1, .68)} ${p(.7, .95)} ${p(.5, 1)}Z`;
+  }
   if (shape === 'ellipse') return `M${f(x)} 0A${f(w / 2)} ${f(h / 2)} 0 1 1 ${f(-x)} 0A${f(w / 2)} ${f(h / 2)} 0 1 1 ${f(x)} 0Z`;
   if (shape === 'hexagon') return `M${f(x)} 0L${f(x / 2)} ${f(y)}H${f(-x / 2)}L${f(-x)} 0L${f(-x / 2)} ${f(-y)}H${f(x / 2)}Z`;
   if (shape === 'heart') {
@@ -50,9 +80,10 @@ export function shapePath(shape, w, h, rad = 0) { // zentriert um 0/0
 // Außen- und Innenmaß (Bildfläche) eines Rahmens in 1/10 mm
 export function slotBox(slot, area, gap = 0) {
   const g = Math.min(gap * 10, slot.w * area.w * .5, slot.h * area.h * .5);
-  const w = slot.w * area.w - g, h = slot.h * area.h - g, m = Math.min(w, h);
+  const [w, h] = shapeSize(slot.shape, slot.w * area.w - g, slot.h * area.h - g), m = Math.min(w, h);
   let iw = w, ih = h, oy = 0;
-  if (slot.frame === 'white') { iw = w - m * .08; ih = h - m * .08; }
+  if (slot.frame === 'color') { iw = w - m * .06; ih = h - m * .06; }
+  if (slot.frame === 'white' || slot.frame === 'tape') { iw = w - m * .08; ih = h - m * .08; }
   if (slot.frame === 'polaroid' && slot.shape === 'rect') { iw = w - m * .1; ih = h - m * .23; oy = -m * .065; }
   else if (slot.frame === 'polaroid') { iw = w - m * .1; ih = h - m * .1; }
   return { cx: area.x + (slot.x + slot.w / 2) * area.w, cy: area.y + (slot.y + slot.h / 2) * area.h, w, h, iw, ih, oy };
@@ -84,6 +115,7 @@ export function imageMarkup(im, meta, href, W, H) {
     + `<image href="${esc(href)}" width="${meta.w}" height="${meta.h}" preserveAspectRatio="none"/></svg></g>`;
 }
 
+const RIM = ['#f25f5c', '#3f9fd8', '#f7b32b', '#5cb85c'], TAPE = ['#f9b4c4', '#a8dcf0', '#ffe08a', '#bfe5a8'];
 export function slotsMarkup(layout, page, area, ctx, prefix, screen) {
   return layout.slots.map((s, i) => ({ s, i })).sort((a, b) => a.s.z - b.s.z || a.i - b.i).map(({ s, i }) => {
     const im = page?.slots[i], meta = im && ctx.meta(im.id), href = meta && ctx.href(im.id);
@@ -91,8 +123,10 @@ export function slotsMarkup(layout, page, area, ctx, prefix, screen) {
     const b = slotBox(s, area, layout.gap), id = `${prefix}s${i}`;
     const outer = shapePath(s.shape, b.w, b.h, s.rad * 10), inner = shapePath(s.shape, b.iw, b.ih, Math.max(0, s.rad * 10 - (b.w - b.iw) / 2));
     let g = `<g data-slot="${i}" class="slot" transform="translate(${f(b.cx)} ${f(b.cy)}) rotate(${f(s.r)})">`;
+    if (s.shape === 'balloon') g += `<path d="M0 ${f(b.h / 2)}q${f(-b.w * .07)} ${f(b.h * .05)} 0 ${f(b.h * .09)}t0 ${f(b.h * .09)}" fill="none" stroke="#8a8f99" stroke-width="5" stroke-linecap="round"/>`;
     if (s.shadow) for (const [o, a] of [[14, .07], [9, .1], [5, .12]]) g += `<path d="${outer}" transform="translate(${o * .7} ${o})" fill="#000" fill-opacity="${a}"/>`;
-    if (s.frame === 'white' || s.frame === 'polaroid') g += `<path d="${outer}" fill="#fff" stroke="#c9c9c9" stroke-width="1.5"/>`;
+    if (s.frame === 'color') g += `<path d="${outer}" fill="${RIM[i % 4]}"/>`;
+    if (['white', 'polaroid', 'tape'].includes(s.frame)) g += `<path d="${outer}" fill="#fff" stroke="#c9c9c9" stroke-width="1.5"/>`;
     g += `<clipPath id="${id}"><path d="${inner}"/></clipPath><g transform="translate(0 ${f(b.oy)})">`;
     if (href) g += `<g clip-path="url(#${id})">${imageMarkup(im, meta, href, b.iw, b.ih)}</g>`;
     else {
@@ -102,6 +136,11 @@ export function slotsMarkup(layout, page, area, ctx, prefix, screen) {
     }
     if (s.frame === 'thin') g += `<path d="${inner}" fill="none" stroke="#222" stroke-width="4"/>`;
     g += '</g>';
+    if (s.frame === 'tape') {
+      const tw = Math.min(b.w * .34, 300), th = tw * .27;
+      g += `<g transform="translate(0 ${f(-b.h / 2)}) rotate(${i % 2 ? 4 : -4})"><rect x="${f(-tw / 2)}" y="${f(-th / 2)}" width="${f(tw)}" height="${f(th)}" fill="${TAPE[i % 4]}" fill-opacity=".9"/>`
+        + [-.32, -.16, 0, .16, .32].map(k => `<circle cx="${f(k * tw)}" cy="0" r="${f(th * .16)}" fill="#fff" fill-opacity=".8"/>`).join('') + '</g>';
+    }
     if (s.frame === 'polaroid' && s.shape === 'rect') {
       const strip = (b.h - b.ih) / 2 - b.oy, edit = screen === 'edit' && href;
       if (im?.text) g += fitted(0, b.h / 2 - strip * .32, im.text, getDesign('geburtstag').titleFont, 400, strip * .5, b.iw, '#222');
@@ -200,7 +239,7 @@ function dayList(box, y4, m, D, days, big, screen) {
     const kw = weekLabel(days, y4, m, d, wd), fs = size * .55;
     let room = 0;
     const note = (t, col) => { s += textEl(x + w - 20 - room, y + rh / 2 + fs * .35, t, D.textFont, 400, fs, dark ? lit : col, 'end'); room += measure(t, D.textFont, 400, fs) + 14; };
-    if (kw) note(kw, D.capColor);
+    if (kw) note(kw, D.kwInk || D.capColor);
     if (free) {
       s += `<rect x="${f(x + w - 12)}" y="${f(y)}" width="12" height="${f(rh)}" fill="${D.ferien}"/>`;
       if (free.first) note(free.name, D.ferienInk);
@@ -235,7 +274,7 @@ function cell(x, y, w, h, d, y4, m, D, days, numSize, maxText, screen) {
   const free = days.free?.get(isoDate(y4, m, d)), bar = free ? numSize * .25 + D.lineW / 2 : 0;
   const kw = weekLabel(days, y4, m, d, wd), fs = numSize * .5, foot = y + h - (bar || D.lineW / 2) - fs * .28, dark = D.id === 'nacht' && lit;
   if (free) s += `<rect x="${f(x)}" y="${f(y + h - bar)}" width="${f(w)}" height="${f(bar)}" fill="${D.ferien}"/>`;
-  if (kw) s += textEl(x + w - pad, foot, kw, D.textFont, 400, fs, dark ? lit : D.capColor, 'end');
+  if (kw) s += textEl(x + w - pad, foot, kw, D.textFont, 400, fs, dark ? lit : D.kwInk || D.capColor, 'end');
   if (free?.first) s += fitted(x + pad, foot, free.name, D.textFont, 400, fs, w - 2 * pad - (kw ? measure(kw, D.textFont, 400, fs) + 8 : 0), dark ? lit : D.ferienInk, 'start');
   const low = bar + (kw || free?.first ? fs * 1.1 : 0);
   if (items.length) {

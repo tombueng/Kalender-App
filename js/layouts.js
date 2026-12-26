@@ -1,13 +1,17 @@
 // Bild-Anordnungen (Templates). Koordinaten sind Anteile (0..1) des Bildbereichs, r = Drehung in Grad.
 import { num, clamp, uid } from './util.js';
 
-export const FRAMES = [['none', 'Ohne Rahmen'], ['thin', 'Feine Linie'], ['white', 'Weißer Rand'], ['polaroid', 'Polaroid']];
-export const SHAPES = [['rect', 'Rechteck'], ['ellipse', 'Oval'], ['hexagon', 'Sechseck'], ['heart', 'Herz']];
+export const FRAMES = [['none', 'Ohne Rahmen'], ['thin', 'Feine Linie'], ['white', 'Weißer Rand'], ['polaroid', 'Polaroid'], ['color', 'Bunter Rand'], ['tape', 'Klebestreifen']];
+export const SHAPES = [['rect', 'Rechteck'], ['ellipse', 'Oval'], ['hexagon', 'Sechseck'], ['heart', 'Herz'], ['star', 'Stern'], ['cloud', 'Wolke'], ['flower', 'Blume'], ['bear', 'Bärchen'], ['balloon', 'Luftballon']];
 
 const S = (x, y, w, h, o = {}) => ({ x, y, w, h, r: 0, frame: 'none', shape: 'rect', rad: 0, shadow: false, z: 0, ...o });
 const P = (x, y, w, h, r, z = 0) => S(x, y, w, h, { r, z, frame: 'polaroid', shadow: true });
 const W = (x, y, w, h, r = 0, z = 0) => S(x, y, w, h, { r, z, frame: 'white', shadow: true });
 const T = (id, name, slots, gap = 4) => ({ id, name, count: slots.length, gap, slots, builtin: true });
+const C = (shape, x, y, w, h, r = 0, z = 0) => S(x, y, w, h, { shape, r, z, frame: 'color' });
+const B = (x, y, w, h, r = 0, z = 0) => S(x, y, w, h, { r, z, frame: 'color', rad: 8, shadow: true });
+const K = (x, y, w, h, r = 0, z = 0) => S(x, y, w, h, { r, z, frame: 'tape', shadow: true });
+const kid = (id, name, slots, gap = 0) => ({ ...T(id, name, slots, gap), kid: true }); // verspielt: für kindliche Designs
 const t3 = 1 / 3, t23 = 2 / 3;
 
 export const BUILTIN = [
@@ -94,6 +98,42 @@ export const BUILTIN = [
   T('4-reihe', 'Polaroid-Reihe', [P(.0, .2, .25, .54, -4), P(.25, .24, .25, .54, 3, 1), P(.5, .19, .25, .54, -2, 2), P(.75, .24, .25, .54, 4, 3)], 0),
   T('4-diagonal', 'Diagonale', [W(.01, .01, .4, .38), W(.2, .21, .4, .38, 0, 1), W(.39, .41, .4, .38, 0, 2), W(.59, .61, .4, .38, 0, 3)], 0),
   T('4-tisch', 'Fotos auf dem Tisch', [W(.0, .04, .52, .48, -5), W(.47, .02, .5, .48, 3, 1), W(.03, .48, .5, .48, 4, 2), W(.48, .46, .5, .5, -3, 3)], 0),
+
+  kid('1-stern', 'Stern', [C('star', .02, 0, .96, 1)]),
+  kid('1-wolke', 'Wolke', [C('cloud', .01, .06, .98, .88)]),
+  kid('1-blume', 'Blume', [C('flower', .04, .01, .92, .98)]),
+  kid('1-baer', 'Bärchen', [C('bear', .04, .01, .92, .98)]),
+  kid('1-ballon', 'Luftballon', [C('balloon', .1, 0, .8, .86)]),
+  kid('1-seifenblase', 'Seifenblase', [C('ellipse', .06, .01, .88, .98)]),
+  kid('1-bunt', 'Bunter Rand', [B(.08, .07, .84, .86, -3)]),
+  kid('1-klebe', 'Eingeklebt', [K(.08, .07, .84, .86, 2)]),
+
+  kid('2-sterne', 'Zwei Sterne', [C('star', 0, .01, .58, .6, -8), C('star', .42, .39, .58, .6, 8, 1)]),
+  kid('2-wolken', 'Zwei Wolken', [C('cloud', 0, .03, .64, .48), C('cloud', .36, .49, .64, .48, 0, 1)]),
+  kid('2-blumen', 'Zwei Blumen', [C('flower', 0, .02, .55, .58, -6), C('flower', .45, .4, .55, .58, 10, 1)]),
+  kid('2-baeren', 'Bärenpaar', [C('bear', 0, .13, .5, .72, -5), C('bear', .5, .13, .5, .72, 5)], 3),
+  kid('2-ballons', 'Zwei Luftballons', [C('balloon', .02, .01, .47, .64, -5), C('balloon', .51, .15, .47, .64, 5, 1)]),
+  kid('2-bunt', 'Bunt gewürfelt', [B(.02, .05, .52, .56, -5), B(.46, .39, .52, .56, 4, 1)]),
+  kid('2-klebe', 'Eingeklebt', [K(.02, .06, .47, .76, -4), K(.51, .16, .47, .76, 3, 1)]),
+  kid('2-bildstern', 'Bild mit Stern', [S(0, 0, 1, 1, { rad: 10 }), C('star', .57, .52, .42, .46, 8, 1)]),
+
+  kid('3-ballons', 'Ballonstrauß', [C('balloon', 0, .14, .38, .58, -8), C('balloon', .62, .14, .38, .58, 8, 1), C('balloon', .3, 0, .4, .62, 0, 2)]),
+  kid('3-wolken', 'Wolkenhimmel', [C('cloud', 0, .02, .54, .42), C('cloud', .46, .27, .54, .42, 0, 1), C('cloud', .04, .55, .54, .42, 0, 2)]),
+  kid('3-blumen', 'Blumenwiese', [C('flower', 0, .02, .47, .52, -5), C('flower', .53, .02, .47, .52, 8, 1), C('flower', .26, .47, .48, .52, 3, 2)]),
+  kid('3-sterne', 'Sternenhimmel', [C('star', 0, .02, .48, .52, -10), C('star', .5, .02, .48, .52, 8, 1), C('star', .24, .46, .5, .53, 0, 2)]),
+  kid('3-baeren', 'Bärenfamilie', [C('bear', 0, .04, .46, .62), C('bear', .54, .04, .46, .62), C('bear', .32, .52, .36, .47, 0, 1)]),
+  kid('3-raupe', 'Raupe', [C('ellipse', 0, .3, .37, .5), C('ellipse', .315, .42, .37, .5, 0, 1), C('ellipse', .63, .24, .37, .5, 0, 2)]),
+  kid('3-bunt', 'Bunt gewürfelt', [B(.02, .03, .48, .46, -5), B(.5, .1, .48, .46, 5, 1), B(.22, .5, .52, .46, -2, 2)]),
+  kid('3-klebe', 'Eingeklebt', [K(.02, .04, .46, .45, 4), K(.51, .07, .46, .45, -4, 1), K(.24, .51, .5, .45, 2, 2)]),
+
+  kid('4-ballons', 'Vier Luftballons', [C('balloon', 0, .12, .29, .58, -7), C('balloon', .235, 0, .29, .58, -3, 1), C('balloon', .475, .1, .29, .58, 3, 2), C('balloon', .71, .02, .29, .58, 7, 3)]),
+  kid('4-wolken', 'Vier Wolken', [C('cloud', 0, .03, .5, .4), C('cloud', .5, .13, .5, .4), C('cloud', 0, .48, .5, .4), C('cloud', .5, .58, .5, .4)], 2),
+  kid('4-blumen', 'Blumenbeet', [C('flower', 0, 0, .5, .5, -6), C('flower', .5, 0, .5, .5, 8), C('flower', 0, .5, .5, .5, 10), C('flower', .5, .5, .5, .5, -4)], 3),
+  kid('4-sterne', 'Vier Sterne', [C('star', 0, 0, .5, .5, -8), C('star', .5, 0, .5, .5, 8), C('star', 0, .5, .5, .5, 8), C('star', .5, .5, .5, .5, -8)], 2),
+  kid('4-baeren', 'Bärenbande', [C('bear', 0, 0, .5, .5), C('bear', .5, 0, .5, .5), C('bear', 0, .5, .5, .5), C('bear', .5, .5, .5, .5)], 4),
+  kid('4-raupe', 'Raupe', [C('ellipse', 0, .36, .29, .42), C('ellipse', .237, .48, .29, .42, 0, 1), C('ellipse', .474, .34, .29, .42, 0, 2), C('ellipse', .71, .16, .29, .42, 0, 3)]),
+  kid('4-bunt', 'Bunt gewürfelt', [B(.02, .03, .46, .44, -4), B(.52, .04, .46, .44, 5, 1), B(.03, .52, .46, .44, 4, 2), B(.52, .52, .46, .44, -5, 3)]),
+  kid('4-mix', 'Formenspaß', [C('star', 0, 0, .5, .5, -6), C('flower', .5, 0, .5, .5), C('bear', 0, .5, .5, .5), C('cloud', .5, .53, .5, .42)], 3),
 ];
 
 export function normSlot(s = {}) {
@@ -115,7 +155,10 @@ export function normTemplate(t) {
   return { ...l, id: typeof t.id === 'string' && /^u-[\w-]{1,60}$/.test(t.id) ? t.id : 'u-' + uid(), name: String(t.name || 'Eigenes Template').slice(0, 60) };
 }
 
-export const templatesFor = (count, custom = []) => [...custom, ...BUILTIN].filter(t => t.count === count);
+export const templatesFor = (count, custom = [], kids = false) => {
+  const all = [...custom, ...BUILTIN].filter(t => t.count === count);
+  return kids ? [...all.filter(t => !t.builtin || t.kid), ...all.filter(t => t.builtin && !t.kid)] : all; // bei kindlichen Designs die verspielten zuerst
+};
 export const findTemplate = (id, custom = []) => BUILTIN.find(t => t.id === id) || custom.find(t => t.id === id);
 export function layoutOf(page, custom) {
   if (page.layout && page.layout.slots.length === page.count) return page.layout;
@@ -124,9 +167,10 @@ export function layoutOf(page, custom) {
 }
 
 // Wählt ein Template, das zu den Bildformaten passt und bei den Nachbarn (avoid) noch nicht vorkommt.
-export function chooseTemplate(count, aspects, areaAspect, avoid = [], custom = [], rnd = Math.random) {
+export function chooseTemplate(count, aspects, areaAspect, avoid = [], custom = [], rnd = Math.random, kids = false) {
   const scored = templatesFor(count, custom).map(t => {
     let s = rnd() * .45;
+    if (t.builtin && !!t.kid !== kids) s += kids ? .5 : 5; // Bärchen und Sterne nie ungefragt in einen klassischen Kalender
     t.slots.forEach((sl, i) => { if (aspects[i]) s += Math.abs(Math.log(sl.w / sl.h * areaAspect / aspects[i])) / count; });
     const near = avoid.lastIndexOf(t.id);
     if (near >= 0) s += 2 / (avoid.length - near) + .4;

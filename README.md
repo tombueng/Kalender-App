@@ -8,10 +8,10 @@ Die App läuft vollständig im Browser. Es gibt keinen Server und kein Konto. Bi
 
 ## Funktionen
 
-- **Blätter:** Deckblatt und 12 Monate in DIN A4, entweder hoch (Bilder oben, Tabelle unten) oder quer (Bildseite und Tabellenseite). 18 Designs mit Vorschau, für den ganzen Kalender oder einzelne Blätter. Die Tage stehen als Tabelle (Wochentage links oder oben) oder als Tagesliste neben den Bildern.
+- **Blätter:** Deckblatt und 12 Monate in DIN A4, entweder hoch (Bilder oben, Tabelle unten) oder quer (Bildseite und Tabellenseite). 30 Designs mit Vorschau (davon 12 kindliche wie Dinowelt, Weltraum oder Bauernhof), für den ganzen Kalender oder einzelne Blätter. Die Tage stehen als Tabelle (Wochentage links oder oben) oder als Tagesliste neben den Bildern.
 - **Bilder:** 1 bis 4 pro Blatt, einzeln, per Ziehen und Ablegen oder über „Fotos verteilen“ für das ganze Jahr. Zuschneiden, drehen, skalieren, spiegeln, einpassen. Das Original bleibt erhalten.
 - **Collagen:** Bilder frei verschieben, skalieren, drehen und überlappen, mit Hilfslinien, Rahmen, Formen und Schatten. „Passgenau“ berechnet Anordnungen ohne Beschnitt, „Streuen“ wirft die Fotos locker auf das Blatt.
-- **Templates:** 77 Vorlagen für 1, 2, 3 und 4 Bilder. Eigene Templates erstellen, bearbeiten, exportieren und importieren.
+- **Templates:** 109 Vorlagen für 1, 2, 3 und 4 Bilder, darunter 32 verspielte mit Sternen, Wolken, Blumen, Bärchen und Luftballons. Eigene Templates erstellen, bearbeiten, exportieren und importieren.
 - **Bundesland:** je Kalender wählbar (voreingestellt Bayern). Mit „Duplizieren“ entstehen Varianten desselben Kalenders für andere Länder.
 - **Schulferien:** von [openholidaysapi.org](https://www.openholidaysapi.org), als farbiger Streifen am Tag, abschaltbar.
 - **Feiertage:** von [feiertage-api.de](https://feiertage-api.de), ersatzweise [date.nager.at](https://date.nager.at). Ohne Netz werden die Termine berechnet. Muttertag, Advent, Fasching und andere Tage sind zuschaltbar.

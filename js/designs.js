@@ -1,4 +1,6 @@
 // Blatt-Designs. Maße in 1/10 mm. Schriften: nur lokal installierte, mit Ersatzketten.
+import { kidDesigns } from './kinder.js';
+
 const F = {
   kristen: "'Kristen ITC','Segoe Print','Chalkboard SE','Comic Sans MS',cursive",
   lucida: "'Lucida Handwriting','Segoe Script','Apple Chancery','Snell Roundhand','Comic Sans MS',cursive",
@@ -110,6 +112,7 @@ export const DESIGNS = [
     ...BASE, id: 'pastell', name: 'Pastell', table: 'cols', titleFont: F.rounded, headFont: F.rounded, headInk: '#ffffff', numFont: F.rounded, textFont: F.rounded, capFont: F.rounded, capColor: '#555555', ink: '#333333',
     line: '#ffffff', lineW: 7, red: '#c93a4b', specialInk: '#c93a4b', bdayBg: '#fff2a8', eventBg: '#ffd0da', eventInk: '#9c2745', season: SEASON, pastel: true,
   },
+  ...kidDesigns(BASE, F),
 ];
 export function getDesign(id, month = 0) {
   const d = DESIGNS.find(x => x.id === id) || DESIGNS[0];
