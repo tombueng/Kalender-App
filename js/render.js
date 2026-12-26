@@ -160,7 +160,33 @@ export function wrapCell(texts, w, h, firstX, firstH, font, weight, max, min) {
   }
 }
 
+// Tagesliste: eine Zeile je Tag, auf Querblättern zweispaltig
+function dayList(box, y4, m, D, days, big) {
+  const n = daysInMonth(y4, m), cols = big ? 2 : 1, per = big ? 16 : 31, gap = 50, w = (box.w - gap * (cols - 1)) / cols, rh = box.h / per, size = big ? 56 : 42;
+  let s = '';
+  for (let d = 1; d <= n; d++) {
+    const c = Math.floor((d - 1) / per), x = box.x + c * (w + gap), y = box.y + ((d - 1) % per) * rh, wd = weekday(y4, m, d), base = y + rh / 2 + size * .35;
+    const items = days.get(isoDate(y4, m, d)) || [], has = k => items.some(i => i.kind === k);
+    const bg = has('birthday') ? D.bdayBg : has('event') ? D.eventBg : wd > 4 && D.weekendBg ? D.weekendBg : D.cellBg;
+    const dark = D.id === 'nacht' && (has('birthday') || has('event')), red = has('holiday') || wd === 6, ink = dark ? D.bdayInk : red ? D.red : D.ink;
+    s += `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(rh)}" fill="${bg}"/>`;
+    s += textEl(x + 14, base, WD_SHORT[wd], D.textFont, 400, size * .8, ink) + textEl(x + size * 3.1, base, String(d), D.numFont, D.numWeight, size, ink, 'end');
+    if (items.length) {
+      const left = size * 3.45, col = has('birthday') ? D.bdayInk : has('event') ? D.eventInk : has('holiday') ? D.red : D.specialInk;
+      const fit = wrapCell([items.map(i => i.text).join(', ')], w - left - 12, rh - 8, 0, size * .8, D.textFont, D.textWeight, size * .85, 15), top = y + rh / 2 - (fit.lines.length - 1) * fit.lh / 2 + fit.size * .35;
+      fit.lines.forEach((l, i) => { s += textEl(x + left, top + i * fit.lh, l.s, D.textFont, D.textWeight, fit.size, dark ? D.bdayInk : col); });
+    }
+  }
+  const lw = Math.min(D.lineW, 4);
+  for (let c = 0; c < cols; c++) {
+    const rows = Math.min(per, n - c * per), x = box.x + c * (w + gap);
+    for (let i = 0; i <= rows; i++) s += `<path d="M${f(x)} ${f(box.y + i * rh)}h${f(w)}" stroke="${D.line}" stroke-width="${lw}"/>`;
+  }
+  return s;
+}
+
 function cell(x, y, w, h, d, y4, m, D, days, numSize, maxText = 40) {
+  if (D.numScale) { numSize *= D.numScale; maxText *= 1.2; }
   const items = days.get(isoDate(y4, m, d)) || [], wd = weekday(y4, m, d);
   const has = k => items.some(i => i.kind === k);
   const bg = has('birthday') ? D.bdayBg : has('event') ? D.eventBg : has('holiday') && D.holidayBg ? D.holidayBg : wd > 4 && D.weekendBg ? D.weekendBg : D.cellBg;
@@ -186,6 +212,7 @@ function cell(x, y, w, h, d, y4, m, D, days, numSize, maxText = 40) {
 
 function table(kind, box, y4, m, D, days, big) {
   const n = daysInMonth(y4, m), first = weekday(y4, m, 1), weeks = Math.ceil((first + n) / 7);
+  if (kind === 'liste') return dayList(box, y4, m, D, days, big);
   const { x, y, w, h } = box, headBg = i => (Array.isArray(D.headBg) ? D.headBg[i] : D.headBg);
   const xs = [x], ys = [y];
   let s = '';
@@ -239,11 +266,13 @@ export function captionLines(text, font, width) {
 export function pageGeometry(state, p) {
   const page = state.pages[p], cover = p === 0, D = getDesign(page.design || state.design, Math.max(0, p - 1));
   const kind = state.table === 'auto' ? D.table : state.table;
-  const lines = captionLines(page.caption, D.capFont, state.format === 'quer' ? 2650 : 1820), capH = lines.length ? lines.length * CAP_LH + 30 : 0;
+  const side = kind === 'liste' && !cover && state.format !== 'quer', aw = state.format === 'quer' ? 2650 : side ? 1150 : 1820; // Tagesliste steht rechts neben den Bildern
+  const lines = captionLines(page.caption, D.capFont, aw), capH = lines.length ? lines.length * CAP_LH + 30 : 0;
   const capAt = bottom => bottom - 14 - (lines.length - 1) * CAP_LH; // Grundlinie der ersten Zeile
   if (state.format === 'quer') {
     return { w: 2970, h: 2100, D, kind, titleY: 300, titleSize: 260, area: { x: 160, y: 390, w: 2650, h: (cover ? 1290 : 1570) - capH }, lines, capY: capAt(cover ? 1680 : 1960), footY: 1910, table: { x: 160, y: 150, w: 2650, h: 1800 } };
   }
+  if (side) return { w: 2100, h: 2970, D, kind, titleY: 260, titleSize: 215, area: { x: 140, y: 345, w: aw, h: 2530 - capH }, lines, capY: capAt(2880), footY: 0, table: { x: 1330, y: 345, w: 630, h: 2530 } };
   const th = kind === 'rows' ? 735 : 880, ty = 2875 - th;
   return { w: 2100, h: 2970, D, kind, titleY: 260, titleSize: 215, area: { x: 140, y: 340, w: 1820, h: (cover ? 2360 : ty - 30) - 340 - capH }, lines, capY: capAt(cover ? 2360 : ty - 30), footY: 2700, table: { x: 140, y: ty, w: 1820, h: th } };
 }
@@ -256,7 +285,7 @@ export function renderPage(state, p, ctx, { prefix = 'x', screen = false, days =
     + `<rect width="${w}" height="${h}" fill="${D.bg}"/>${D.deco ? D.deco(w, h, Math.max(0, p - 1), pre + part) : ''}${inner}</svg>`;
   let s = title ? fitted(w / 2, G.titleY, title, D.titleFont, D.titleWeight, G.titleSize, w - 420, D.titleColor) : '';
   s += slotsMarkup(layoutOf(page, state.templates), page, area, ctx, pre, screen);
-  G.lines.forEach((l, i) => { s += fitted(w / 2, G.capY + i * CAP_LH, l, D.capFont, 400, CAP, area.w, D.capColor); });
+  G.lines.forEach((l, i) => { s += fitted(area.x + area.w / 2, G.capY + i * CAP_LH, l, D.capFont, 400, CAP, area.w, D.capColor); });
   if (cover) s += fitted(w / 2, G.footY, (page.foot || 'Kalender {jahr}').replaceAll('{jahr}', state.year), D.titleFont, D.titleWeight, G.titleSize, w - 420, D.titleColor);
   if (cover) return [wrap(s, 'a')];
   if (state.format === 'quer') return [wrap(s, 'a'), wrap(table(G.kind, G.table, state.year, p, D, days, true), 'b')];

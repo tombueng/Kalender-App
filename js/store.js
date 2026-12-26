@@ -118,7 +118,7 @@ function normCalendar(c, year) {
   if (!c || typeof c !== 'object') return base;
   return {
     name: str(c.name, 60).trim() || base.name, year, bdays: c.bdays !== false,
-    design: designId(c.design) || 'klassisch', format: c.format === 'quer' ? 'quer' : 'hoch', table: ['rows', 'cols'].includes(c.table) ? c.table : 'auto', cover: c.cover !== false,
+    design: designId(c.design) || 'klassisch', format: c.format === 'quer' ? 'quer' : 'hoch', table: ['rows', 'cols', 'liste'].includes(c.table) ? c.table : 'auto', cover: c.cover !== false,
     pages: base.pages.map((b, i) => {
       const p = c.pages?.[i];
       if (!p || typeof p !== 'object') return b;

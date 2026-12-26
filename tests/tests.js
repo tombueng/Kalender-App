@@ -74,7 +74,7 @@ await test('Word-Datei', async () => {
 await test('Zusammenführen', () => { const r = mergeBirthdays([normBirthday({ name: 'Anna', day: 1, month: 1 })], [{ name: 'anna', day: 1, month: 1, year: 1990 }, { name: 'Ben', day: 2, month: 1 }, { name: '', day: 1, month: 1 }]); eq([r.added, r.updated, r.list[0].year], [1, 1, 1990]); });
 await test('Beschriftung', () => { const b = normBirthday({ name: 'Anna', day: 1, month: 1, year: 2000 }); eq(['year', 'age', 'both', 'none'].map(m => birthdayLabel(b, 2027, m)), ['Anna *2000', 'Anna (27)', 'Anna *2000 (27)', 'Anna']); });
 await test('ZIP Rundreise', async () => { const z = await openZip(await writeZip([{ name: 'ä.txt', data: 'Grüße' }, { name: 'b', data: '' }])); eq(z.names, ['ä.txt', 'b']); eq(new TextDecoder().decode(await z.read('ä.txt')), 'Grüße'); });
-await test('Templates je Bildanzahl', () => { for (const n of [1, 2, 3, 4]) ok(BUILTIN.filter(t => t.count === n).length >= 6); eq(new Set(BUILTIN.map(t => t.id)).size, BUILTIN.length); ok(BUILTIN.every(t => t.slots.every(s => s.x >= 0 && s.y >= 0 && s.x + s.w <= 1.001 && s.y + s.h <= 1.001)), 'außerhalb'); });
+await test('Templates je Bildanzahl', () => { for (const n of [1, 2, 3, 4]) ok(BUILTIN.filter(t => t.count === n).length >= 17); eq(new Set(BUILTIN.map(t => t.id)).size, BUILTIN.length); ok(BUILTIN.every(t => t.slots.every(s => s.x >= 0 && s.y >= 0 && s.x + s.w <= 1.001 && s.y + s.h <= 1.001)), 'außerhalb'); });
 await test('Passgenau ohne Beschnitt', () => {
   const W = 182, H = 160, g = 5, a = [1.5, .67, .75, 1.33];
   for (let n = 1; n <= 4; n++) for (const l of exactLayouts(a.slice(0, n), W, H, g)) l.slots.forEach((s, i) => { ok(Math.abs((s.w * W - g) / (s.h * H - g) - a[i]) < 1e-6, 'Seitenverhältnis'); ok(s.x > -1e-9 && s.x + s.w < 1 + 1e-9 && s.y > -1e-9 && s.y + s.h < 1 + 1e-9, 'Rand'); });
@@ -104,7 +104,7 @@ await test('Zustand wird bereinigt', () => {
 await test('29. Februar im Nichtschaltjahr', () => { const s = normState({ year: 2027, birthdays: [{ name: 'Leap', day: 29, month: 2, year: 2000 }] }); ok(dayMap(view(s)).get('2027-02-28').some(i => i.text.includes('Leap'))); });
 await test('Alle Designs × Formate × Monate sind gültiges SVG', () => {
   const s = normState({ year: 2027, birthdays: [{ name: 'A & <B>', day: 3, month: 8, year: 1980 }] });
-  for (const d of DESIGNS) for (const format of ['hoch', 'quer']) for (const table of ['rows', 'cols']) for (let p = 0; p <= 12; p++) {
+  for (const d of DESIGNS) for (const format of ['hoch', 'quer']) for (const table of ['rows', 'cols', 'liste', 'auto']) for (let p = 0; p <= 12; p++) {
     Object.assign(s.calendars[2027], { design: d.id, format, table });
     const out = renderPage(view(s), p, { meta: () => null, href: () => null });
     eq(out.length, format === 'quer' && p ? 2 : 1);

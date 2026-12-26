@@ -91,6 +91,7 @@ main { grid-area: main; overflow: auto; padding: 12px 20px 24px; display: flex; 
 .gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .tpl { padding: 6px; display: grid; gap: 3px; white-space: normal; align-content: start; }
 .tpl svg, .card svg { display: block; width: 100%; height: auto; }
+.tpl.design span { display: grid; gap: 5px; box-shadow: 0 1px 4px #0003; align-self: start; }
 .tpl small { font-size: 12px; line-height: 1.2; color: var(--muted); }
 .tpl[aria-pressed=true] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: #edf4f9; }
 .gallery.big { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }

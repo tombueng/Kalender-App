@@ -2,7 +2,7 @@
 import { h, select, toast, modal, ask, askText, pickFiles, download, debounce, setSvg, clone, clamp, uid, MONTHS, isoDate, daysInMonth, esc } from './util.js';
 import * as store from './store.js';
 import { DESIGNS, getDesign } from './designs.js';
-import { renderPage, dayMap, pageGeometry, slotBox } from './render.js';
+import { renderPage, dayMap, pageGeometry, slotBox, shapePath } from './render.js';
 import { templatesFor, findTemplate, layoutOf, chooseTemplate, exactLayouts, normTemplate, normLayout, BUILTIN } from './layouts.js';
 import { fetchHolidays, SPECIALS } from './holidays.js';
 import { parseFile, mergeBirthdays, normBirthday, sortBirthdays, toCsv, fmtDay } from './birthdays.js';
@@ -64,9 +64,9 @@ function drawBar() {
   const all = Object.entries(st.calendars).sort(([, a], [, b]) => b.year - a.year || a.name.localeCompare(b.name, 'de'));
   $('settings').replaceChildren(
     h('label', {}, 'Kalender', select([...all.map(([id, k]) => [id, `${k.name} ${k.year}`]), ['+new', '＋ Neuer Kalender …'], ['+rename', 'Umbenennen …'], ['+delete', 'Löschen …']], st.current, v => (v[0] === '+' ? calendarAction(v.slice(1)) : openCalendar(v)))),
-    h('label', {}, 'Design', select(DESIGNS.map(d => [d.id, d.name]), c.design, v => { c.design = v; changed(true); drawPanel(); })),
+    h('label', {}, 'Design', select(DESIGNS.map(d => [d.id, d.name]), c.design, v => { c.design = v; changed(true); drawPanel(); }), h('button', { onclick: designsDialog }, 'Vorschau …')),
     h('label', {}, 'Format', select([['hoch', 'A4 hoch, 1 Blatt je Monat'], ['quer', 'A4 quer, Bild + Tabelle']], c.format, v => { c.format = v; changed(true); drawPanel(); })),
-    h('label', {}, 'Tabelle', select([['auto', 'wie Design'], ['rows', 'Wochentage links'], ['cols', 'Wochentage oben']], c.table, v => { c.table = v; changed(true); drawPanel(); })),
+    h('label', {}, 'Tabelle', select([['auto', 'wie Design'], ['rows', 'Wochentage links'], ['cols', 'Wochentage oben'], ['liste', 'Tagesliste']], c.table, v => { c.table = v; changed(true); drawPanel(); })),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: c.cover, onchange: e => { c.cover = e.target.checked; if (cur === 0) cur = 1; refresh(); save(); } }), 'Deckblatt'),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: c.bdays, onchange: e => { c.bdays = e.target.checked; changed(true); } }), 'Geburtstage zeigen'));
   const hol = st.holidays[cal().year], s = $('holStatus');
@@ -256,7 +256,7 @@ export function miniLayout(L, asp) {
   const boxes = L.slots.map((s, i) => ({ s, i })).sort((a, b) => a.s.z - b.s.z || a.i - b.i).map(({ s }) => {
     const w = s.w * W - 2, k = s.h * H - 2, t = `transform="translate(${(s.x + s.w / 2) * W} ${(s.y + s.h / 2) * H}) rotate(${s.r})"`;
     const framed = s.frame === 'white' || s.frame === 'polaroid', st = `fill="${framed ? '#fff' : '#8fb0c4'}" stroke="#4d7188" stroke-width="1.2"`;
-    if (s.shape === 'ellipse') return `<ellipse ${t} rx="${w / 2}" ry="${k / 2}" ${st}/>`;
+    if (s.shape !== 'rect') return `<path ${t} d="${shapePath(s.shape, w, k)}" ${st}/>`;
     const b = s.frame === 'polaroid' ? .16 : .06, m = Math.min(w, k);
     return `<g ${t}><rect x="${-w / 2}" y="${-k / 2}" width="${w}" height="${k}" rx="${Math.min(s.rad, 8)}" ${st}/>${framed ? `<rect x="${-w / 2 + m * .06}" y="${-k / 2 + m * .06}" width="${w - m * .12}" height="${k - m * (.06 + b)}" fill="#8fb0c4"/>` : ''}</g>`;
   }).join('');
@@ -291,6 +291,19 @@ function drawPanel() {
     h('section', {}, h('h3', {}, 'Design dieses Blatts'),
       select([['', `Wie Kalender (${getDesign(c.design).name})`], ...DESIGNS.map(d => [d.id, d.name])], pg.design || '', v => { pg.design = v || null; changed(); drawPanel(); }, { 'aria-label': 'Design dieses Blatts' })));
   panel.scrollTop = top;
+}
+
+// ---------- Design-Galerie ----------
+function designsDialog() {
+  const v = view(), days = dayMap(v), p = cur || 1;
+  const m = modal({
+    title: 'Design wählen', cls: 'wide',
+    body: h('div', { class: 'gallery big' }, DESIGNS.map(d => {
+      const sheets = renderPage({ ...v, design: d.id, pages: v.pages.map(x => ({ ...x, design: null })) }, p, ctx, { prefix: 'g' + d.id, days });
+      return h('button', { class: 'tpl design', 'aria-pressed': String(d.id === cal().design), onclick: () => { cal().design = d.id; refresh(); save(); m.close(); } }, h('span', { html: sheets.join('') }), h('strong', {}, d.name));
+    })),
+    buttons: [{ label: 'Schließen' }],
+  });
 }
 
 // ---------- Geburtstage ----------
