@@ -17,6 +17,9 @@ Die App läuft vollständig im Browser. Es gibt keinen Server und kein Konto. Bi
 - **Feiertage:** von [feiertage-api.de](https://feiertage-api.de), ersatzweise [date.nager.at](https://date.nager.at). Ohne Netz werden die Termine berechnet. Muttertag, Advent, Fasching und andere Tage sind zuschaltbar.
 - **Direkt bearbeiten:** Überschrift, Bildunterschrift, Polaroid-Text oder einen Tag auf dem Blatt anklicken und lostippen.
 - **Ereignisse:** Geburtstag, Todestag, Hochzeitstag, Jahrestag, Jubiläum, Namenstag, Tauftag, einmaliger Termin und Sonstiges. Import aus Word-Kalenderblättern (.docx), CSV/Text, Kontakten (.vcf) oder JSON, mit Jahrgang oder Alter.
+- **Austausch:** Ereignisse als CSV oder Kalenderdatei (.ics) exportieren, .ics aus Google, Outlook und Apple importieren.
+- **Komfort:** Rückgängig und Wiederholen (Strg+Z, Strg+Y), Monate tauschen, Kalenderwochen, Warnung bei zu grob aufgelösten Fotos, Erinnerung an die Sicherung.
+- **Offline:** Nach dem ersten Besuch läuft die App ohne Internet und lässt sich im Browser als App installieren.
 - **Ausgabe:** Druck und PDF, einzelnes Blatt oder ganzer Kalender.
 - **Mehrere Kalender** und Jahre nebeneinander.
 
@@ -39,4 +42,5 @@ Reines HTML, CSS und JavaScript (ES-Module), ohne Abhängigkeiten und ohne Build
 | `js/collage.js`, `js/imageEditor.js` | Collagen-Editor und Bildbearbeitung |
 | `js/layouts.js`, `js/designs.js` | Templates und Designs |
 | `js/holidays.js`, `js/birthdays.js` | Feiertage und Geburtstage |
+| `sw.js`, `manifest.webmanifest` | Offline-Betrieb und Installation. Neue Dateien in `sw.js` eintragen |
 | `js/store.js`, `js/exporter.js`, `js/zip.js` | Speicher, Druck, PDF, Sicherung |

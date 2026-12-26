@@ -14,6 +14,10 @@ export const isoDate = (y, m, d) => `${y}-${pad2(m)}-${pad2(d)}`;
 export const daysInMonth = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();           // m = 1..12
 export const weekday = (y, m, d) => (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7; // Mo = 0
 export const isLeap = y => daysInMonth(y, 2) === 29;
+export function isoWeek(y, m, d) { // Woche des Donnerstags derselben Woche
+  const t = new Date(Date.UTC(y, m - 1, d + 3 - weekday(y, m, d)));
+  return 1 + Math.floor((t - Date.UTC(t.getUTCFullYear(), 0, 1)) / 6048e5);
+}
 export const clone = o => JSON.parse(JSON.stringify(o));
 
 // XML-sicher: maskiert Sonderzeichen und entfernt in XML verbotene Steuerzeichen.

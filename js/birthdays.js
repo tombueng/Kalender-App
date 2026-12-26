@@ -114,6 +114,31 @@ export function parseCsv(text) {
   return out;
 }
 
+// ---------- Kalenderdateien (.ics) ----------
+export function parseIcs(text) {
+  return text.replace(/\r?\n[ \t]/g, '').split(/END:VEVENT/i).slice(0, -1).map(ev => {
+    ev = ev.slice(ev.search(/BEGIN:VEVENT/i));
+    const get = k => new RegExp(`^${k}(?:;[^:\\n]*)?:(.*)$`, 'im').exec(ev)?.[1].trim() || '';
+    const d = /^(\d{4})(\d\d)(\d\d)/.exec(get('DTSTART')), yearly = /FREQ=YEARLY/i.test(get('RRULE'));
+    if (!d) return null;
+    const raw = get('SUMMARY').replace(/\\n/gi, ' ').replace(/\\([,;\\])/g, '$1').trim(), birth = /geburtstag|birthday/i.test(raw);
+    const guess = guessType(raw), type = birth ? 'birthday' : guess !== 'birthday' ? guess : yearly ? 'event' : 'once';
+    const label = type === 'birthday' ? null : typeLabel(type) + ' ';
+    const name = birth ? raw.replace(/\s*hat\s+geburtstag.*$/i, '').replace(/(['’]?s)?\s+(geburtstag|birthday).*$/i, '').replace(/^geburtstag(\s+von)?:?\s*/i, '') : label && raw.startsWith(label) ? raw.slice(label.length) : raw;
+    // Kalender beginnen Serien oft erst im laufenden Jahr: dann ist das echte Jahr unbekannt
+    const y = +d[1], year = type === 'once' || y < new Date().getFullYear() - 1 ? y : null;
+    return normBirthday({ name, day: +d[3], month: +d[2], year: y === 1604 ? null : year, type }); // 1604 = „ohne Jahr“ bei Apple
+  }).filter(Boolean);
+}
+export function toIcs(list) {
+  const q = s => s.replace(/[\\;,]/g, '\\$&'), stamp = new Date().toISOString().replace(/[-:]|\.\d+/g, '');
+  const fold = l => { let out = '', n = 0; for (const c of l) { const b = new TextEncoder().encode(c).length; if (n + b > 73) { out += '\r\n '; n = 1; } out += c; n += b; } return out; };
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Kalender-App//DE', ...list.flatMap(b => {
+    const y = b.year || 1604, name = b.type === 'event' || b.type === 'once' || b.name.includes(typeLabel(b.type)) ? b.name : `${typeLabel(b.type)} ${b.name}`; // 1604 ist ein Schaltjahr
+    return ['BEGIN:VEVENT', `UID:${b.id}@kalender-app`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${y}${pad2(b.month)}${pad2(b.day)}`, fold('SUMMARY:' + q(name)), ...(b.type === 'once' && b.year ? [] : ['RRULE:FREQ=YEARLY']), 'TRANSP:TRANSPARENT', 'END:VEVENT'];
+  }), 'END:VCALENDAR', ''].join('\r\n');
+}
+
 export function parseVcf(text) {
   return text.replace(/\r?\n[ \t]/g, '').replace(/=\r?\n/g, '').split(/END:VCARD/i).map(card => {
     const get = k => {
@@ -176,6 +201,7 @@ export async function parseFile(file) {
   if (n.endsWith('.docx')) return parseDocx(file);
   const t = await readText(file);
   if (n.endsWith('.vcf')) return parseVcf(t);
+  if (n.endsWith('.ics')) return parseIcs(t);
   if (n.endsWith('.json')) {
     const j = JSON.parse(t);
     return (Array.isArray(j) ? j : j.birthdays || []).map(normBirthday).filter(Boolean);

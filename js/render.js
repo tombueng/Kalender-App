@@ -1,5 +1,5 @@
 // Ein Renderer für alles: Bildschirm, Druck und PDF nutzen dasselbe SVG (Einheit 1/10 mm).
-import { esc, MONTHS, WD_LONG, WD_SHORT, daysInMonth, weekday, isoDate, isLeap } from './util.js';
+import { esc, MONTHS, WD_LONG, WD_SHORT, daysInMonth, weekday, isoDate, isLeap, isoWeek } from './util.js';
 import { getDesign } from './designs.js';
 import { layoutOf } from './layouts.js';
 import { birthdayLabel } from './birthdays.js';
@@ -128,6 +128,7 @@ export function dayMap(state) {
   }
   // Schulferien liegen getrennt: Datum -> { name, first }; der Name steht am ersten Ferientag jedes Monats
   map.free = new Map();
+  map.kw = !!state.kw;
   if (state.ferien) for (const r of state.school?.[key]?.list || []) {
     for (let m = 1; m <= 12; m++) for (let d = 1, n = daysInMonth(y, m); d <= n; d++) {
       const date = isoDate(y, m, d);
@@ -182,6 +183,8 @@ function personal(items, D) {
   return k ? { birthday: [D.bdayBg, D.bdayInk], event: [D.eventBg, D.eventInk], death: [D.deathBg, D.deathInk] }[k] : [null, null];
 }
 
+const weekLabel = (days, y4, m, d, wd) => (days.kw && (wd === 0 || d === 1) ? 'KW ' + isoWeek(y4, m, d) : '');
+
 // Tagesliste: eine Zeile je Tag, auf Querblättern zweispaltig
 function dayList(box, y4, m, D, days, big, screen) {
   const n = daysInMonth(y4, m), cols = big ? 2 : 1, per = big ? 16 : 31, gap = 50, w = (box.w - gap * (cols - 1)) / cols, rh = box.h / per, size = big ? 56 : 42;
@@ -194,13 +197,15 @@ function dayList(box, y4, m, D, days, big, screen) {
     s += `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(rh)}" fill="${bg}"/>`;
     s += textEl(x + 14, base, WD_SHORT[wd], D.textFont, 400, size * .8, ink) + textEl(x + size * 3.1, base, String(d), D.numFont, D.numWeight, size, ink, 'end');
     const free = days.free?.get(isoDate(y4, m, d));
+    const kw = weekLabel(days, y4, m, d, wd), fs = size * .55;
     let room = 0;
+    const note = (t, col) => { s += textEl(x + w - 20 - room, y + rh / 2 + fs * .35, t, D.textFont, 400, fs, dark ? lit : col, 'end'); room += measure(t, D.textFont, 400, fs) + 14; };
+    if (kw) note(kw, D.capColor);
     if (free) {
-      const fs = size * .55;
       s += `<rect x="${f(x + w - 12)}" y="${f(y)}" width="12" height="${f(rh)}" fill="${D.ferien}"/>`;
-      if (free.first) { room = measure(free.name, D.textFont, 400, fs) + 14; s += textEl(x + w - 20, y + rh / 2 + fs * .35, free.name, D.textFont, 400, fs, dark ? lit : D.ferienInk, 'end'); }
-      room += 14;
+      if (free.first) note(free.name, D.ferienInk);
     }
+    if (free || kw) room += 14;
     if (items.length) {
       const left = size * 3.45, col = lit || (has('holiday') ? D.red : D.specialInk);
       const fit = wrapCell([items.map(i => i.text).join(', ')], w - left - 12 - room, rh - 8, 0, size * .8, D.textFont, D.textWeight, size * .85, 15), top = y + rh / 2 - (fit.lines.length - 1) * fit.lh / 2 + fit.size * .35;
@@ -228,15 +233,11 @@ function cell(x, y, w, h, d, y4, m, D, days, numSize, maxText, screen) {
   let s = `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" fill="${bg}"/>`;
   s += textEl(x + pad, y + numSize * 1.0, String(d), D.numFont, D.numWeight, numSize, has('holiday') || wd === 6 ? red : ink);
   const free = days.free?.get(isoDate(y4, m, d)), bar = free ? numSize * .25 + D.lineW / 2 : 0;
-  let low = bar;
-  if (free) {
-    s += `<rect x="${f(x)}" y="${f(y + h - bar)}" width="${f(w)}" height="${f(bar)}" fill="${D.ferien}"/>`;
-    if (free.first) {
-      const fs = numSize * .5;
-      s += fitted(x + pad, y + h - bar - fs * .28, free.name, D.textFont, 400, fs, w - 2 * pad, lit && D.id === 'nacht' ? lit : D.ferienInk, 'start');
-      low += fs * 1.1;
-    }
-  }
+  const kw = weekLabel(days, y4, m, d, wd), fs = numSize * .5, foot = y + h - (bar || D.lineW / 2) - fs * .28, dark = D.id === 'nacht' && lit;
+  if (free) s += `<rect x="${f(x)}" y="${f(y + h - bar)}" width="${f(w)}" height="${f(bar)}" fill="${D.ferien}"/>`;
+  if (kw) s += textEl(x + w - pad, foot, kw, D.textFont, 400, fs, dark ? lit : D.capColor, 'end');
+  if (free?.first) s += fitted(x + pad, foot, free.name, D.textFont, 400, fs, w - 2 * pad - (kw ? measure(kw, D.textFont, 400, fs) + 8 : 0), dark ? lit : D.ferienInk, 'start');
+  const low = bar + (kw || free?.first ? fs * 1.1 : 0);
   if (items.length) {
     const max = Math.min(numSize * .9, maxText), wrap = texts => wrapCell(texts, w - 2 * pad, h - low - numSize * .1 - 6, nw + numSize * .3, numSize * 1.06, D.textFont, D.textWeight, max, 15);
     let fit = wrap(items.map(i => i.text));

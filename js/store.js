@@ -111,13 +111,13 @@ export function newCalendar(from, year = from?.year, name = from?.name) {
     avoid.push(tpl);
     return { count, tpl, layout: null, slots: [null, null, null, null], caption: '', title: i === 0 && from ? from.pages[0].title : '', foot: i === 0 && from ? from.pages[0].foot : '', design: null };
   });
-  return { name: name || 'Familienkalender', year, bdays: from ? from.bdays : true, land: from?.land || 'BY', ferien: from ? from.ferien : true, design: from?.design || 'klassisch', format: from?.format || 'hoch', table: from?.table || 'auto', cover: from ? from.cover : true, pages };
+  return { name: name || 'Familienkalender', year, bdays: from ? from.bdays : true, land: from?.land || 'BY', ferien: from ? from.ferien : true, kw: !!from?.kw, design: from?.design || 'klassisch', format: from?.format || 'hoch', table: from?.table || 'auto', cover: from ? from.cover : true, pages };
 }
 function normCalendar(c, year) {
   const base = newCalendar(null, year);
   if (!c || typeof c !== 'object') return base;
   return {
-    name: str(c.name, 60).trim() || base.name, year, bdays: c.bdays !== false, land: landName(c.land) ? c.land : 'BY', ferien: c.ferien !== false,
+    name: str(c.name, 60).trim() || base.name, year, bdays: c.bdays !== false, land: landName(c.land) ? c.land : 'BY', ferien: c.ferien !== false, kw: !!c.kw,
     design: designId(c.design) || 'klassisch', format: c.format === 'quer' ? 'quer' : 'hoch', table: ['rows', 'cols', 'liste'].includes(c.table) ? c.table : 'auto', cover: c.cover !== false,
     pages: base.pages.map((b, i) => {
       const p = c.pages?.[i];
@@ -151,7 +151,7 @@ export function normState(s) {
     if (/^[A-Z]{2}-\d{4}$/.test(k) && landName(k.slice(0, 2)) && v && Array.isArray(v.list)) school[k] = { source: str(v.source, 40), list: cleanFerien(v.list) };
   }
   return {
-    version: 1, current, calendars, holidays, school,
+    version: 1, current, calendars, holidays, school, backupAt: num(s.backupAt, 0, 0),
     birthdays: sortBirthdays((Array.isArray(s.birthdays) ? s.birthdays : []).map(normBirthday).filter(Boolean)),
     templates: (Array.isArray(s.templates) ? s.templates : []).map(normTemplate).filter(Boolean),
     options: {

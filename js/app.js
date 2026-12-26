@@ -2,10 +2,10 @@
 import { h, select, toast, modal, ask, askText, pickFiles, download, debounce, setSvg, clone, clamp, uid, MONTHS, isoDate, daysInMonth, esc } from './util.js';
 import * as store from './store.js';
 import { DESIGNS, getDesign } from './designs.js';
-import { renderPage, dayMap, pageGeometry, slotBox, shapePath } from './render.js';
+import { renderPage, dayMap, pageGeometry, slotBox, shapePath, placeImage } from './render.js';
 import { templatesFor, findTemplate, layoutOf, chooseTemplate, exactLayouts, normTemplate, normLayout, BUILTIN } from './layouts.js';
 import { fetchHolidays, fetchFerien, SPECIALS, LAENDER, PARTIAL, landName, landKey } from './holidays.js';
-import { parseFile, mergeBirthdays, normBirthday, sortBirthdays, toCsv, fmtDay, parseDate, TYPES, typeLabel } from './birthdays.js';
+import { parseFile, mergeBirthdays, normBirthday, sortBirthdays, toCsv, toIcs, fmtDay, parseDate, TYPES, typeLabel } from './birthdays.js';
 import { openImageEditor } from './imageEditor.js';
 import { openCollage, useAspect } from './collage.js';
 import { printPages, makePdf, makeBackup, readBackup, fileName } from './exporter.js';
@@ -21,13 +21,48 @@ const PHOTO = 'image/jpeg,image/png,image/webp,image/avif,image/gif';
 
 // ---------- Speichern ----------
 const save = debounce(async () => {
+  record();
   try { await store.saveState(st); } catch (e) { console.error(e); toast('Speichern im Browser fehlgeschlagen: ' + e.message, 'error'); }
 }, 300);
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') save.flush(); });
 addEventListener('pagehide', () => save.flush());
 
+// ---------- Rückgängig / Wiederholen ----------
+// Schnappschüsse des ganzen Stands. Bilder bleiben bis zum nächsten Start gespeichert, deshalb lassen sich auch entfernte Fotos zurückholen.
+let hist = [], at = -1;
+const snapshot = () => JSON.stringify({ ...st, holidays: undefined, school: undefined, backupAt: undefined, current: undefined });
+function record(reset = false) {
+  if (reset) { hist = []; at = -1; }
+  const body = snapshot();
+  if (hist[at]?.body !== body) {
+    hist = [...hist.slice(0, at + 1), { body, current: st.current, page: cur }].slice(-60);
+    at = hist.length - 1;
+  }
+  drawUndo();
+}
+function drawUndo() { $('bUndo').disabled = at < 1; $('bRedo').disabled = at >= hist.length - 1; }
+function travel(d) {
+  if (busy || document.querySelector('dialog[open]')) return;
+  save.flush(); // noch nicht festgehaltene Änderung zuerst sichern
+  if (!hist[at + d]) return;
+  const where = hist[Math.max(at, at + d)]; // dorthin springen, wo sich etwas ändert
+  at += d;
+  const data = JSON.parse(hist[at].body), current = data.calendars[where.current] ? where.current : hist[at].current;
+  st = store.normState({ ...data, current, holidays: st.holidays, school: st.school, backupAt: st.backupAt });
+  cur = where.page === 0 && !cal().cover ? 1 : where.page;
+  exactIdx = -1;
+  hist[at].body = snapshot();
+  refresh();
+  goto(cur);
+  save();
+  loadHolidays();
+  drawUndo();
+}
+
 // ---------- Zeichnen ----------
+const hasContent = () => st.birthdays.length > 0 || store.usedImages(st).size > 0;
 function drawMain() {
+  $('hello').hidden = hasContent();
   const sheets = renderPage(view(), cur, ctx, { prefix: 'm', screen: true }), host = $('sheets');
   while (host.children.length > sheets.length) host.lastChild.remove();
   sheets.forEach((s, i) => { if (!host.children[i]) host.append(h('div', { class: 'sheet' }, h('div'))); setSvg(host.children[i].firstChild, s); });
@@ -71,7 +106,8 @@ function drawBar() {
     h('label', {}, 'Tabelle', select([['auto', 'wie Design'], ['rows', 'Wochentage links'], ['cols', 'Wochentage oben'], ['liste', 'Tagesliste']], c.table, v => { c.table = v; changed(true); drawPanel(); })),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: c.cover, onchange: e => { c.cover = e.target.checked; if (cur === 0) cur = 1; refresh(); save(); } }), 'Deckblatt'),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: c.bdays, onchange: e => { c.bdays = e.target.checked; changed(true); } }), 'Ereignisse zeigen'),
-    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: c.ferien, onchange: e => { c.ferien = e.target.checked; changed(true); loadHolidays(); } }), 'Schulferien'));
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: c.ferien, onchange: e => { c.ferien = e.target.checked; changed(true); loadHolidays(); } }), 'Schulferien'),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: c.kw, onchange: e => { c.kw = e.target.checked; changed(true); } }), 'Kalenderwochen'));
   const hol = st.holidays[hkey()], s = $('holStatus');
   s.className = hol ? (hol.online ? 'ok' : 'warn') : '';
   s.textContent = !hol ? 'Feiertage werden geladen …' : hol.online ? `Feiertage ${landName(c.land)} ${c.year} ✓` : `Feiertage ${cal().year} offline berechnet – erneut laden`;
@@ -274,6 +310,23 @@ const distribute = (files, targets) => exclusive(async progress => {
   return [`${recs.length} Fotos verteilt. ${unread}`.trim(), unread ? 'error' : ''];
 });
 
+// ---------- Ganze Blätter ----------
+function swapPages(a, b) {
+  const p = cal().pages;
+  [p[a], p[b]] = [p[b], p[a]];
+  [p[a].foot, p[b].foot] = [p[b].foot, p[a].foot]; // der untere Titel gehört zum Deckblatt
+  changed(true);
+  drawPanel();
+  toast(`${pageName(a)} und ${pageName(b)} getauscht`);
+}
+function clearPage() {
+  const pg = page();
+  Object.assign(pg, { slots: [null, null, null, null], caption: '', title: '', layout: null });
+  changed();
+  drawPanel();
+  toast('Blatt geleert. Mit „Rückgängig“ (Strg+Z) kommt alles zurück.');
+}
+
 // ---------- Seitenleiste ----------
 export function miniLayout(L, asp) {
   const W = 100, H = 100 / asp;
@@ -313,7 +366,9 @@ function drawPanel() {
       h('label', { class: 'field' }, 'Bildunterschrift (mehrzeilig möglich)', h('textarea', { rows: 2, 'data-f': 'caption', maxlength: 500, value: pg.caption, oninput: e => { pg.caption = e.target.value; changed(); } })),
       cur === 0 ? field('Titel unten ({jahr} = Jahreszahl)', pg.foot, v => { pg.foot = v; }, { 'data-f': 'foot', placeholder: 'Kalender {jahr}', maxlength: 60 }) : ''),
     h('section', {}, h('h3', {}, 'Design dieses Blatts'),
-      select([['', `Wie Kalender (${getDesign(c.design).name})`], ...DESIGNS.map(d => [d.id, d.name])], pg.design || '', v => { pg.design = v || null; changed(); drawPanel(); }, { 'aria-label': 'Design dieses Blatts' })));
+      select([['', `Wie Kalender (${getDesign(c.design).name})`], ...DESIGNS.map(d => [d.id, d.name])], pg.design || '', v => { pg.design = v || null; changed(); drawPanel(); }, { 'aria-label': 'Design dieses Blatts' })),
+    h('section', {}, h('h3', {}, 'Ganzes Blatt'),
+      h('div', { class: 'row' }, select([['', 'Tauschen mit …'], ...c.pages.map((_, i) => [i, pageName(i)]).filter(([i]) => i !== cur && (i || c.cover))], '', v => { if (v !== '') swapPages(cur, +v); }, { 'aria-label': 'Bilder und Texte mit einem anderen Blatt tauschen' }), h('button', { onclick: clearPage }, 'Leeren'))));
   panel.scrollTop = top;
 }
 
@@ -457,9 +512,9 @@ function birthdaysDialog() {
   modal({
     title: 'Geburtstage und Ereignisse', cls: 'mid',
     body: h('div', { class: 'pane' },
-      h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => importBirthdays(draw) }, 'Importieren …'), h('button', { onclick: () => download(new Blob([toCsv(st.birthdays)], { type: 'text/csv' }), 'Ereignisse.csv') }, 'Als CSV exportieren'),
+      h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => importBirthdays(draw) }, 'Importieren …'), h('button', { onclick: () => download(new Blob([toCsv(st.birthdays)], { type: 'text/csv' }), 'Ereignisse.csv') }, 'Als CSV exportieren'), h('button', { title: 'Für Google Kalender, Outlook oder Apple Kalender', onclick: () => download(new Blob([toIcs(st.birthdays)], { type: 'text/calendar' }), 'Ereignisse.ics') }, 'Als Kalenderdatei (.ics)'),
         h('label', { class: 'inline' }, 'Anzeige im Kalender', select([['year', 'Name *Jahrgang'], ['age', 'Name (Alter)'], ['both', 'Name *Jahrgang (Alter)'], ['none', 'nur Name']], st.options.birthYear, v => { st.options.birthYear = v; touched(); }))),
-      h('p', { class: 'hint' }, 'Import: Word-Kalenderblätter (.docx), CSV oder Text (Name;Datum, auf Wunsch mit Spalte „Art“), Kontakte (.vcf), JSON. Mehrere Dateien gleichzeitig sind möglich.'),
+      h('p', { class: 'hint' }, 'Import: Word-Kalenderblätter (.docx), CSV oder Text (Name;Datum, auf Wunsch mit Spalte „Art“), Kontakte (.vcf), Kalender (.ics) aus Google, Outlook oder Apple, JSON. Mehrere Dateien gleichzeitig sind möglich.'),
       h('div', { class: 'row' }, select(TYPES, newType, v => { newType = v; }, { 'aria-label': 'Art des neuen Eintrags' }), n.name, n.date, h('button', { onclick: add }, 'Hinzufügen')),
       h('p', { class: 'hint' }, 'Das Jahr ist das Jahr des Ereignisses (Geburt, Tod, Hochzeit …); daraus wird gezählt. Ein einmaliger Termin erscheint nur in seinem Jahr. Runde Hochzeitstage heißen von selbst Silberhochzeit, Goldene Hochzeit usw.'), empty,
       h('div', { class: 'scroll' }, h('table', { class: 'data' }, h('thead', {}, h('tr', {}, ['Name', 'Tag', 'Monat', 'Jahr', 'Art', '†', ''].map(t => h('th', {}, t)))), body))),
@@ -467,7 +522,7 @@ function birthdaysDialog() {
   });
 }
 async function importBirthdays(done) {
-  const files = await pickFiles('.docx,.csv,.txt,.tsv,.vcf,.json', true);
+  const files = await pickFiles('.docx,.csv,.txt,.tsv,.vcf,.ics,.json', true);
   if (!files.length) return;
   let found = [];
   const bad = [];
@@ -556,14 +611,17 @@ function dataDialog() {
   modal({
     title: 'Daten sichern und laden', cls: 'small',
     body: h('div', { class: 'pane' }, h('p', {}, 'Alles liegt nur in diesem Browser. Lege regelmäßig eine Sicherung an: Wer Browserdaten löscht, löscht auch den Kalender.'),
-      h('button', { class: 'primary block', onclick: () => exclusive(async progress => { progress('Sicherung wird erstellt …'); download(await makeBackup(st), `Kalender-Sicherung-${isoDate(new Date().getFullYear(), new Date().getMonth() + 1, new Date().getDate())}.zip`); return 'Sicherung erstellt'; }) }, 'Sicherung exportieren (ZIP mit Bildern)'),
+      h('button', { class: 'primary block', onclick: () => exclusive(async progress => { progress('Sicherung wird erstellt …'); download(await makeBackup(st), `Kalender-Sicherung-${isoDate(new Date().getFullYear(), new Date().getMonth() + 1, new Date().getDate())}.zip`); st.backupAt = Date.now(); save(); drawDue(); return 'Sicherung erstellt'; }) }, 'Sicherung exportieren (ZIP mit Bildern)'),
       h('button', { class: 'block', onclick: async () => {
         const [f] = await pickFiles('.zip,application/zip');
         if (!f || !await ask('Sicherung laden?', 'Der aktuelle Stand mit allen Jahren, Bildern, Ereignissen und Templates wird ersetzt.', 'Ersetzen', true)) return;
         exclusive(async progress => {
           const r = await readBackup(f, (i, n) => progress(`Bild ${i} von ${n} wird geladen …`));
           st = r.state;
+          st.backupAt = Date.now();
           cur = 1;
+          record(true);
+          drawDue();
           await store.saveState(st);
           await collect();
           refresh();
@@ -576,17 +634,40 @@ function dataDialog() {
 }
 async function collect() { const u = store.usedImages(st); await store.dropImages(store.allImageIds().filter(i => !u.has(i))); }
 
+// Erinnerung, wenn seit zwei Wochen nicht gesichert wurde
+const DUE = 14 * 864e5;
+const isDue = () => hasContent() && st.backupAt > 0 && Date.now() - st.backupAt > DUE;
+function drawDue() {
+  $('bData').classList.toggle('due', isDue());
+  $('bData').title = isDue() ? 'Seit über zwei Wochen nicht gesichert' : '';
+}
+
 // ---------- Drucken / PDF ----------
+// Fotos, die in ihrer Größe auf dem Papier unscharf wirken könnten
+function lowRes(pages, limit = 120) {
+  const v = view();
+  return pages.flatMap(p => {
+    const pg = v.pages[p], L = layoutOf(pg, st.templates), { area } = pageGeometry(v, p);
+    return pg.slots.slice(0, pg.count).flatMap((s, i) => {
+      const meta = s && ctx.meta(s.id);
+      if (!meta) return [];
+      const b = slotBox(L.slots[i], area, L.gap), dpi = Math.round(254 / placeImage(s, meta, b.iw, b.ih).k);
+      return dpi < limit ? [`${pageName(p)}${pg.count > 1 ? ` Bild ${i + 1}` : ''} (${dpi} dpi)`] : [];
+    });
+  });
+}
 function printDialog() {
   let scope = 'all', dpi = '300', stop = false, running = false;
   const pages = () => (scope === 'one' ? [cur] : [...(cal().cover ? [0] : []), 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
   const bar = h('progress', { max: 1, value: 0, hidden: true });
   const radio = (v, label) => h('label', { class: 'check' }, h('input', { type: 'radio', name: 'scope', checked: scope === v, onchange: () => { scope = v; } }), label);
   const empty = cal().pages.flatMap((p, i) => ((i || cal().cover) && p.slots.slice(0, p.count).some(s => !s) ? [pageName(i)] : []));
+  const coarse = lowRes(cal().pages.map((_, i) => i).filter(i => i || cal().cover));
   const m = modal({
     title: 'Drucken oder als PDF speichern', cls: 'small',
     body: h('div', { class: 'pane' }, radio('all', `Ganzer Kalender ${cal().year}`), radio('one', `Nur dieses Blatt (${pageName(cur)})`),
       empty.length ? h('p', { class: 'warn' }, `Freie Bildplätze bleiben leer: ${empty.join(', ')}`) : '',
+      coarse.length ? h('p', { class: 'warn' }, `Geringe Auflösung, im Druck eventuell unscharf: ${coarse.join(', ')}. Kleiner anordnen oder ein größeres Foto verwenden.`) : '',
       h('label', { class: 'field' }, 'Auflösung der PDF-Datei', select([['300', '300 dpi (Druckqualität)'], ['200', '200 dpi (kleinere Datei)'], ['120', '120 dpi (zum Verschicken)']], dpi, v => { dpi = v; })), bar,
       h('p', { class: 'hint' }, 'Im Druckdialog Papier A4, Skalierung 100 % und Ränder „Keine“ einstellen.')),
     buttons: [
@@ -614,6 +695,11 @@ function wire() {
   $('yearUp').addEventListener('click', () => setYear(cal().year + 1));
   $('holStatus').addEventListener('click', holidaysDialog);
   for (const [id, fn] of Object.entries({ bPhotos: distributeDialog, bBirthdays: birthdaysDialog, bTemplates: templatesDialog, bData: dataDialog, bPrint: printDialog })) $(id).addEventListener('click', fn);
+  $('bUndo').addEventListener('click', () => travel(-1));
+  $('bRedo').addEventListener('click', () => travel(1));
+  $('hPhotos').addEventListener('click', distributeDialog);
+  $('hEvents').addEventListener('click', birthdaysDialog);
+  $('hLoad').addEventListener('click', dataDialog);
   $('prev').addEventListener('click', () => goto(cur - 1));
   $('next').addEventListener('click', () => goto(cur + 1));
   const sheets = $('sheets');
@@ -621,6 +707,8 @@ function wire() {
   sheets.addEventListener('click', e => { const z = e.target.closest('[data-edit]'), g = e.target.closest('[data-slot]'); if (z) editZone(z); else if (g) editImage(+g.dataset.slot); });
   addEventListener('keydown', e => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') { e.preventDefault(); if (!document.querySelector('dialog[open]')) printDialog(); return; }
+    // In Textfeldern gilt das eigene Rückgängig des Browsers
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && /^[zy]$/i.test(e.key) && !e.target.matches('input[type=text],input[type=number],textarea') && !document.querySelector('dialog[open]')) { e.preventDefault(); travel(e.key.toLowerCase() === 'y' || e.shiftKey ? 1 : -1); return; }
     if (document.querySelector('dialog[open]') || e.target.matches('input,select,textarea') || e.ctrlKey || e.altKey || e.metaKey) return;
     if (e.key === 'PageDown') { e.preventDefault(); goto(cur + 1); }
     if (e.key === 'PageUp') { e.preventDefault(); goto(cur - 1); }
@@ -665,8 +753,13 @@ async function start() {
     return;
   }
   wire();
+  if (!st.backupAt && hasContent()) { st.backupAt = Date.now(); save(); } // ab jetzt zählt die Frist bis zur ersten Erinnerung
+  record(true);
   refresh();
+  drawDue();
+  if (isDue()) toast('Seit über zwei Wochen nicht gesichert. Unter „Sichern / Laden“ eine Sicherung anlegen.');
   loadHolidays();
+  navigator.serviceWorker?.register('sw.js').catch(e => console.warn('Offline-Betrieb nicht verfügbar:', e.message));
   navigator.storage?.persist?.().catch(() => {});
 }
 start();

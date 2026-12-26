@@ -3,13 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' https://feiertage-api.de https://date.nager.at https://openholidaysapi.org; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' https://feiertage-api.de https://date.nager.at https://openholidaysapi.org; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="Jahreskalender mit eigenen Fotos, Feiertagen und Geburtstagen gestalten und drucken. Läuft vollständig im Browser.">
 <title>Kalender-App</title>
 <link rel="icon" href="favicon.ico" sizes="32x32">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#fbfcfd">
 <link rel="stylesheet" href="css/app.css">
 <script type="module" src="js/app.js"></script>
 </head>
@@ -23,6 +25,8 @@
   </div>
   <button id="holStatus" title="Feiertage und besondere Tage einstellen">Feiertage</button>
   <span class="spacer"></span>
+  <button id="bUndo" class="icon" title="Rückgängig (Strg+Z)" aria-label="Rückgängig" disabled>↶</button>
+  <button id="bRedo" class="icon" title="Wiederholen (Strg+Y)" aria-label="Wiederholen" disabled>↷</button>
   <button id="bPhotos">Fotos verteilen</button>
   <button id="bBirthdays">Ereignisse</button>
   <button id="bTemplates">Templates</button>
@@ -37,6 +41,11 @@
     <h2 id="pageTitle"></h2>
     <button id="next" class="icon" aria-label="Nächstes Blatt">›</button>
   </div>
+  <section id="hello" hidden>
+    <h3>So entsteht dein Kalender</h3>
+    <ol><li><button id="hPhotos">Fotos verteilen</button> auf alle Monate, oder ein Bildfeld auf dem Blatt anklicken</li><li><button id="hEvents">Ereignisse</button> importieren, oder einen Tag anklicken</li><li>Oben Bundesland und Design wählen, dann drucken</li></ol>
+    <p>Schon eine Sicherung? <button id="hLoad">Laden</button></p>
+  </section>
   <div id="sheets"></div>
 </main>
 <aside id="panel" aria-label="Blatt bearbeiten"></aside>

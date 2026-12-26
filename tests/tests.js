@@ -1,13 +1,13 @@
 // Aufruf: tests/index.html über einen lokalen Webserver öffnen. Alle Namen sind erfunden.
 import { computeDays, LAENDER, cleanFerien, parseFerien, specialDays, cleanDays, easter, SOURCES, SPECIALS } from '../js/holidays.js';
-import { parseCsv, parseVcf, parseCell, parseDocx, parseDate, mergeBirthdays, birthdayLabel, toCsv, normBirthday, TYPES } from '../js/birthdays.js';
+import { parseCsv, parseVcf, parseCell, parseDocx, parseDate, mergeBirthdays, birthdayLabel, toCsv, parseIcs, toIcs, normBirthday, TYPES } from '../js/birthdays.js';
 import { BUILTIN, exactLayouts, scatterLayout, chooseTemplate, normTemplate } from '../js/layouts.js';
 import { writeZip, openZip } from '../js/zip.js';
 import { placeImage, renderPage, wrapCell, measure, dayMap } from '../js/render.js';
 import { normState, view, newImageUse } from '../js/store.js';
 import { buildPdf, rasterize } from '../js/exporter.js';
 import { DESIGNS } from '../js/designs.js';
-import { weekday, daysInMonth } from '../js/util.js';
+import { weekday, daysInMonth, isoWeek } from '../js/util.js';
 
 const log = [];
 let bad = 0;
@@ -98,6 +98,18 @@ await test('Klickflächen nur am Bildschirm', () => {
     const on = renderPage(view(s), 8, c, { screen: true }).join(''), off = renderPage(view(s), 8, c).join('');
     eq([on.split('data-day=').length - 1, /data-edit="title"/.test(on), /data-edit="caption"/.test(on), /hot|ghost/.test(off)], [31, true, true, false]);
   }
+});
+await test('Kalenderwochen', () => {
+  eq([[2027, 1, 1], [2027, 1, 4], [2026, 12, 31], [2024, 12, 30], [2027, 8, 2], [2020, 12, 31]].map(a => isoWeek(...a)), [53, 1, 53, 1, 31, 53]);
+  const s = normState({ year: 2027, calendars: { a: { year: 2027, kw: true } } }), c = { meta: () => null, href: () => null };
+  for (const table of ['rows', 'cols', 'liste']) { s.calendars.a.table = table; eq((renderPage(view(s), 8, c).join('').match(/>KW \d+</g) || []).sort(), ['>KW 30<', '>KW 31<', '>KW 32<', '>KW 33<', '>KW 34<', '>KW 35<']); }
+});
+await test('Kalenderdatei .ics', () => {
+  const ev = (...l) => ['BEGIN:VEVENT', ...l, 'END:VEVENT'].join('\r\n'), f = t => parseIcs(t).map(b => [b.name, b.day, b.month, b.year, b.type]), y = new Date().getFullYear();
+  eq(f(`BEGIN:VCALENDAR\r\n${ev(`DTSTART;VALUE=DATE:${y}0201`, 'RRULE:FREQ=YEARLY', 'SUMMARY:Anna Muster hat Geburtstag')}\r\n${ev('DTSTART:19800304T000000Z', 'SUMMARY:Ben’s Birthday', 'RRULE:FREQ=YEARLY')}\r\n${ev('DTSTART;TZID=Europe/Berlin:20270605T180000', 'SUMMARY:Grillen\\, Garten')}\r\nEND:VCALENDAR`),
+    [['Anna Muster', 1, 2, null, 'birthday'], ['Ben', 4, 3, 1980, 'birthday'], ['Grillen, Garten', 5, 6, 2027, 'once']]);
+  const l = TYPES.map(([type], i) => normBirthday({ name: `Ä; b, ${'lang '.repeat(9)}${i}`, type, day: 29, month: 2, year: type === 'nameday' ? null : 2000 }));
+  eq(f(toIcs(l)), l.map(b => [b.name, b.day, b.month, b.year, b.type]));
 });
 await test('Kontakt-Exporte', () => {
   eq(short(parseCsv('First Name,Middle Name,Last Name,Birthday\nAnna,,Muster,1980-02-01')), [['Anna Muster', 1, 2, 1980]]);
