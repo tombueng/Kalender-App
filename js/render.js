@@ -114,9 +114,9 @@ export function dayMap(state) {
   const taken = new Set(hol.map(d => d.date + d.name));
   for (const d of specialDays(y, o.special)) if (!taken.has(d.date + d.name)) add(d.date, { text: d.name, kind: 'special' });
   for (const b of state.birthdays) {
-    if (b.year && b.year > y) continue;
+    if (b.year && (b.type === 'once' ? b.year !== y : b.year > y)) continue;
     const leap = b.month === 2 && b.day === 29 && !isLeap(y);
-    add(isoDate(y, b.month, leap ? 28 : b.day), { text: birthdayLabel(b, y, o.birthYear) + (leap ? ' (29.2.)' : ''), kind: b.type });
+    add(isoDate(y, b.month, leap ? 28 : b.day), { text: birthdayLabel(b, y, o.birthYear) + (leap ? ' (29.2.)' : ''), kind: ['birthday', 'death'].includes(b.type) ? b.type : 'event' });
   }
   return map;
 }
@@ -160,6 +160,12 @@ export function wrapCell(texts, w, h, firstX, firstH, font, weight, max, min) {
   }
 }
 
+// Feldfarbe und Schriftfarbe eines Tages mit persönlichen Einträgen
+function personal(items, D) {
+  const k = ['birthday', 'event', 'death'].find(t => items.some(i => i.kind === t));
+  return k ? { birthday: [D.bdayBg, D.bdayInk], event: [D.eventBg, D.eventInk], death: [D.deathBg, D.deathInk] }[k] : [null, null];
+}
+
 // Tagesliste: eine Zeile je Tag, auf Querblättern zweispaltig
 function dayList(box, y4, m, D, days, big) {
   const n = daysInMonth(y4, m), cols = big ? 2 : 1, per = big ? 16 : 31, gap = 50, w = (box.w - gap * (cols - 1)) / cols, rh = box.h / per, size = big ? 56 : 42;
@@ -167,14 +173,14 @@ function dayList(box, y4, m, D, days, big) {
   for (let d = 1; d <= n; d++) {
     const c = Math.floor((d - 1) / per), x = box.x + c * (w + gap), y = box.y + ((d - 1) % per) * rh, wd = weekday(y4, m, d), base = y + rh / 2 + size * .35;
     const items = days.get(isoDate(y4, m, d)) || [], has = k => items.some(i => i.kind === k);
-    const bg = has('birthday') ? D.bdayBg : has('event') ? D.eventBg : wd > 4 && D.weekendBg ? D.weekendBg : D.cellBg;
-    const dark = D.id === 'nacht' && (has('birthday') || has('event')), red = has('holiday') || wd === 6, ink = dark ? D.bdayInk : red ? D.red : D.ink;
+    const [own, lit] = personal(items, D), bg = own || (wd > 4 && D.weekendBg ? D.weekendBg : D.cellBg);
+    const dark = D.id === 'nacht' && lit, red = has('holiday') || wd === 6, ink = dark ? lit : red ? D.red : D.ink;
     s += `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(rh)}" fill="${bg}"/>`;
     s += textEl(x + 14, base, WD_SHORT[wd], D.textFont, 400, size * .8, ink) + textEl(x + size * 3.1, base, String(d), D.numFont, D.numWeight, size, ink, 'end');
     if (items.length) {
-      const left = size * 3.45, col = has('birthday') ? D.bdayInk : has('event') ? D.eventInk : has('holiday') ? D.red : D.specialInk;
+      const left = size * 3.45, col = lit || (has('holiday') ? D.red : D.specialInk);
       const fit = wrapCell([items.map(i => i.text).join(', ')], w - left - 12, rh - 8, 0, size * .8, D.textFont, D.textWeight, size * .85, 15), top = y + rh / 2 - (fit.lines.length - 1) * fit.lh / 2 + fit.size * .35;
-      fit.lines.forEach((l, i) => { s += textEl(x + left, top + i * fit.lh, l.s, D.textFont, D.textWeight, fit.size, dark ? D.bdayInk : col); });
+      fit.lines.forEach((l, i) => { s += textEl(x + left, top + i * fit.lh, l.s, D.textFont, D.textWeight, fit.size, col); });
     }
   }
   const lw = Math.min(D.lineW, 4);
@@ -189,8 +195,7 @@ function cell(x, y, w, h, d, y4, m, D, days, numSize, maxText = 40) {
   if (D.numScale) { numSize *= D.numScale; maxText *= 1.2; }
   const items = days.get(isoDate(y4, m, d)) || [], wd = weekday(y4, m, d);
   const has = k => items.some(i => i.kind === k);
-  const bg = has('birthday') ? D.bdayBg : has('event') ? D.eventBg : has('holiday') && D.holidayBg ? D.holidayBg : wd > 4 && D.weekendBg ? D.weekendBg : D.cellBg;
-  const lit = has('birthday') ? D.bdayInk : has('event') ? D.eventInk : null;
+  const [own, lit] = personal(items, D), bg = own || (has('holiday') && D.holidayBg ? D.holidayBg : wd > 4 && D.weekendBg ? D.weekendBg : D.cellBg);
   let red = D.red;
   if (lit && D.id === 'nacht') red = lit; // Kontrast auf hellen Feldern
   const ink = lit && D.id === 'nacht' ? lit : D.ink;
@@ -204,7 +209,7 @@ function cell(x, y, w, h, d, y4, m, D, days, numSize, maxText = 40) {
       const flow = wrap([items.map(i => i.text).join(', ')]);
       if (flow.size > fit.size || !flow.cut && fit.cut) { fit = flow; for (const l of fit.lines) l.ti = items.length - 1; }
     }
-    const color = { holiday: red, special: lit && D.id === 'nacht' ? lit : D.specialInk, birthday: D.bdayInk, event: has('birthday') ? D.bdayInk : D.eventInk };
+    const color = { holiday: red, special: lit && D.id === 'nacht' ? lit : D.specialInk, birthday: D.bdayInk, event: lit, death: lit };
     fit.lines.forEach((l, i) => { s += textEl(x + pad + l.x, y + numSize + i * fit.lh, l.s, D.textFont, D.textWeight, fit.size, color[items[l.ti].kind]); });
   }
   return s;

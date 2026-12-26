@@ -2,19 +2,30 @@
 import { uid, num, clamp, MONTHS, daysInMonth, pad2 } from './util.js';
 import { openZip } from './zip.js';
 
+// Ereignisarten: [Schlüssel, Bezeichnung]
+export const TYPES = [['birthday', 'Geburtstag'], ['death', 'Todestag'], ['wedding', 'Hochzeitstag'], ['anniversary', 'Jahrestag'], ['jubilee', 'Jubiläum'], ['nameday', 'Namenstag'], ['baptism', 'Tauftag'], ['once', 'Termin (einmalig)'], ['event', 'Sonstiges']];
+export const typeLabel = t => TYPES.find(x => x[0] === t)?.[1] || 'Sonstiges';
+// Art aus freiem Text ableiten (CSV-Spalte „Art“ oder Eintrag im Kalenderblatt)
+export function guessType(s) {
+  const hit = [[/todestag|gestorben|verstorben|sterbetag/i, 'death'], [/hochzeit/i, 'wedding'], [/jubil/i, 'jubilee'], [/jahrestag/i, 'anniversary'], [/namenstag/i, 'nameday'], [/(^|\s)tauf(e|tag)(\s|$)/i, 'baptism']].find(([re]) => re.test(s));
+  return hit ? hit[1] : 'birthday';
+}
+const csvType = s => (/^termin/i.test(s) ? 'once' : /ereignis|event|sonstig/i.test(s) ? 'event' : guessType(s));
+
 export function normBirthday(b) {
   if (!b || typeof b !== 'object') return null;
   const name = String(b.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
   const month = Math.round(num(b.month, 0)), day = Math.round(num(b.day, 0));
   if (!name || month < 1 || month > 12 || day < 1 || day > daysInMonth(2024, month)) return null;
-  const y = Math.round(num(b.year, 0));
+  const y = Math.round(num(b.year, 0)), type = TYPES.some(t => t[0] === b.type) ? b.type : 'birthday';
   return {
     id: typeof b.id === 'string' && /^[\w-]{1,60}$/.test(b.id) ? b.id : uid(), name, day, month,
     year: y >= 1800 && y <= 2200 ? y : null,
-    type: b.type === 'event' ? 'event' : 'birthday', died: !!b.died,
+    type, died: type === 'birthday' && !!b.died,
   };
 }
-const key = b => `${b.name.toLowerCase().replace(/[\s.]+/g, '')}|${b.month}|${b.day}`;
+// Geburtstag, Todestag und Termine sind eigene Einträge, auch wenn Name und Tag gleich sind
+const key = b => `${b.name.toLowerCase().replace(/[\s.]+/g, '')}|${b.month}|${b.day}|${{ birthday: 'g', death: 't', once: 'o' + b.year }[b.type] || 'e'}`;
 
 // Führt neue Einträge zusammen; ergänzt fehlende Jahrgänge statt zu duplizieren.
 export function mergeBirthdays(existing, incoming) {
@@ -87,7 +98,7 @@ export function parseCsv(text) {
       date = cD >= 0 && cM >= 0 ? { day: +r[cD], month: +r[cM], year: null } : parseDate(r[cDate] || '');
       if (date && cY >= 0 && r[cY]) date.year = +r[cY];
       name = cName >= 0 ? r[cName] : [r[cFirst], r[cLast]].filter(Boolean).join(' ');
-      extra = { type: /ereignis|event/i.test(r[cT] || '') ? 'event' : 'birthday', died: /^(ja|x|1|true|†)/i.test(r[cX] || '') };
+      extra = { type: csvType(r[cT] || ''), died: /^(ja|x|1|true|†)/i.test(r[cX] || '') };
     } else {
       const i = r.findIndex(c => parseDate(c));
       if (i < 0) continue;
@@ -130,7 +141,7 @@ export function parseCell(text, month) {
     const year = born ? +(/(\d{4})$/.exec(born[1])?.[1] || 0) : 0;
     if (/[A-Za-zÄÖÜäöüß]/.test(name)) {
       const holiday = !year && !died && (HOLIDAY.test(name) || (day === 6 && /^nikolaus$/i.test(name)) || (day === 31 && /^silvester$/i.test(name)));
-      out.push({ name, day, month, year, died, holiday, type: /hochzeit|jubil|jahrestag/i.test(name) ? 'event' : 'birthday' });
+      out.push({ name, day, month, year, died, holiday, type: guessType(name) });
     } else if (out.length) { // Zeile nur mit *Jahrgang oder †: gehört zum Namen davor, der damit sicher eine Person ist
       const p = out.at(-1);
       if (year || died) p.holiday = false;
@@ -175,16 +186,28 @@ export async function parseFile(file) {
 export function toCsv(list) {
   const q = s => (/[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
   return '\uFEFFName;Tag;Monat;Jahr;Art;Verstorben\r\n' + list.map(b =>
-    [q(b.name), b.day, b.month, b.year || '', b.type === 'event' ? 'Ereignis' : 'Geburtstag', b.died ? 'ja' : ''].join(';')).join('\r\n') + '\r\n';
+    [q(b.name), b.day, b.month, b.year || '', typeLabel(b.type), b.died ? 'ja' : ''].join(';')).join('\r\n') + '\r\n';
 }
 export const fmtDay = b => `${pad2(b.day)}.${pad2(b.month)}.`;
 
+const WEDDINGS = { 25: 'Silberhochzeit', 50: 'Goldene Hochzeit', 60: 'Diamantene Hochzeit', 65: 'Eiserne Hochzeit', 70: 'Gnadenhochzeit' };
 export function birthdayLabel(b, year, mode) {
+  const since = b.year && mode !== 'none' && year > b.year ? year - b.year : 0;
+  if (b.type === 'death') {
+    let s = /todestag|†/i.test(b.name) ? b.name : b.name + ' †';
+    if (b.year && (mode === 'year' || mode === 'both')) s += ` ${b.year}`;
+    return s + (since && mode !== 'year' ? ` (${since} J.)` : '');
+  }
+  if (['wedding', 'anniversary', 'jubilee', 'nameday', 'baptism'].includes(b.type)) {
+    const named = /hochzeit|jahrestag|jubil|namenstag|(^|\s)tauf(e|tag)(\s|$)/i.test(b.name);
+    if (b.type === 'wedding' && WEDDINGS[since] && !named) return `${WEDDINGS[since]} ${b.name}`;
+    return (named ? '' : typeLabel(b.type) + ' ') + b.name + (since && b.type !== 'nameday' ? ` (${since})` : '');
+  }
   let s = b.name + (b.died ? ' †' : '');
   if (b.type === 'birthday' && b.year) {
     const age = year - b.year;
     if (mode === 'year' || mode === 'both' || (mode === 'age' && b.died)) s += ` *${b.year}`;
     if ((mode === 'age' || mode === 'both') && !b.died && age > 0) s += ` (${clamp(age, 0, 150)})`;
-  } else if (b.type === 'event' && b.year && mode !== 'none' && year > b.year) s += ` (${year - b.year})`;
+  } else if (b.type === 'event' && since) s += ` (${since})`;
   return s;
 }

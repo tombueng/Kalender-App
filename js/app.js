@@ -5,7 +5,7 @@ import { DESIGNS, getDesign } from './designs.js';
 import { renderPage, dayMap, pageGeometry, slotBox, shapePath } from './render.js';
 import { templatesFor, findTemplate, layoutOf, chooseTemplate, exactLayouts, normTemplate, normLayout, BUILTIN } from './layouts.js';
 import { fetchHolidays, SPECIALS } from './holidays.js';
-import { parseFile, mergeBirthdays, normBirthday, sortBirthdays, toCsv, fmtDay } from './birthdays.js';
+import { parseFile, mergeBirthdays, normBirthday, sortBirthdays, toCsv, fmtDay, parseDate, TYPES, typeLabel } from './birthdays.js';
 import { openImageEditor } from './imageEditor.js';
 import { openCollage, useAspect } from './collage.js';
 import { printPages, makePdf, makeBackup, readBackup, fileName } from './exporter.js';
@@ -68,7 +68,7 @@ function drawBar() {
     h('label', {}, 'Format', select([['hoch', 'A4 hoch, 1 Blatt je Monat'], ['quer', 'A4 quer, Bild + Tabelle']], c.format, v => { c.format = v; changed(true); drawPanel(); })),
     h('label', {}, 'Tabelle', select([['auto', 'wie Design'], ['rows', 'Wochentage links'], ['cols', 'Wochentage oben'], ['liste', 'Tagesliste']], c.table, v => { c.table = v; changed(true); drawPanel(); })),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: c.cover, onchange: e => { c.cover = e.target.checked; if (cur === 0) cur = 1; refresh(); save(); } }), 'Deckblatt'),
-    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: c.bdays, onchange: e => { c.bdays = e.target.checked; changed(true); } }), 'Geburtstage zeigen'));
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: c.bdays, onchange: e => { c.bdays = e.target.checked; changed(true); } }), 'Ereignisse zeigen'));
   const hol = st.holidays[cal().year], s = $('holStatus');
   s.className = hol ? (hol.online ? 'ok' : 'warn') : '';
   s.textContent = !hol ? 'Feiertage werden geladen …' : hol.online ? `Feiertage Bayern ${cal().year} ✓` : `Feiertage ${cal().year} offline berechnet – erneut laden`;
@@ -103,7 +103,7 @@ async function calendarAction(what) {
   } else if (what === 'rename') {
     const name = await askText('Kalender umbenennen', 'Name', c.name);
     if (name) { c.name = name; drawBar(); save(); }
-  } else if (await ask('Kalender löschen?', `„${c.name} ${c.year}“ wird mit allen Bildern und Anordnungen gelöscht. Geburtstage und Templates bleiben erhalten.`, 'Löschen', true)) {
+  } else if (await ask('Kalender löschen?', `„${c.name} ${c.year}“ wird mit allen Bildern und Anordnungen gelöscht. Ereignisse und Templates bleiben erhalten.`, 'Löschen', true)) {
     const old = st.current;
     delete st.calendars[old];
     const next = Object.keys(st.calendars)[0] || uid();
@@ -306,7 +306,7 @@ function designsDialog() {
   });
 }
 
-// ---------- Geburtstage ----------
+// ---------- Geburtstage und andere Ereignisse ----------
 function birthdaysDialog() {
   const body = h('tbody'), empty = h('p', { class: 'hint' }, 'Noch keine Einträge. Importiere eine Datei oder lege Einträge von Hand an.');
   const touched = () => { changed(true); };
@@ -316,18 +316,19 @@ function birthdaysDialog() {
       if (!n) { toast('Das ergibt kein gültiges Datum oder der Name fehlt.', 'error'); draw(); return; }
       Object.assign(b, n);
       touched();
+      if (k === 'type') draw();
     };
     const inp = (k, a) => h('input', { value: b[k] ?? '', onchange: e => upd(k, e.target.value), ...a });
     return h('tr', {}, h('td', {}, inp('name', { type: 'text', maxlength: 60, 'aria-label': 'Name' })), h('td', {}, inp('day', { type: 'number', min: 1, max: 31, 'aria-label': 'Tag' })), h('td', {}, inp('month', { type: 'number', min: 1, max: 12, 'aria-label': 'Monat' })),
-      h('td', {}, inp('year', { type: 'number', min: 1800, max: 2200, class: 'yr', 'aria-label': 'Jahr' })), h('td', {}, select([['birthday', 'Geburtstag'], ['event', 'Ereignis']], b.type, v => upd('type', v), { 'aria-label': 'Art' })),
-      h('td', {}, h('input', { type: 'checkbox', checked: b.died, 'aria-label': 'Verstorben', onchange: e => upd('died', e.target.checked) })),
+      h('td', {}, inp('year', { type: 'number', min: 1800, max: 2200, class: 'yr', 'aria-label': 'Jahr' })), h('td', {}, select(TYPES, b.type, v => upd('type', v), { 'aria-label': 'Art' })),
+      h('td', {}, b.type === 'birthday' ? h('input', { type: 'checkbox', checked: b.died, 'aria-label': 'Verstorben', title: 'Verstorben', onchange: e => upd('died', e.target.checked) }) : ''),
       h('td', {}, h('button', { class: 'icon', 'aria-label': `${b.name} löschen`, onclick: () => { st.birthdays = st.birthdays.filter(x => x !== b); touched(); draw(); } }, '✕')));
   };
   const draw = () => { sortBirthdays(st.birthdays); body.replaceChildren(...st.birthdays.map(row)); empty.hidden = st.birthdays.length > 0; };
+  let newType = 'birthday';
   const n = { name: h('input', { type: 'text', placeholder: 'Name', maxlength: 60, 'aria-label': 'Neuer Name' }), date: h('input', { type: 'text', placeholder: 'TT.MM.JJJJ', 'aria-label': 'Datum' }) };
-  const add = async () => {
-    const { parseDate } = await import('./birthdays.js');
-    const b = normBirthday({ ...parseDate(n.date.value), name: n.name.value });
+  const add = () => {
+    const b = normBirthday({ ...parseDate(n.date.value), name: n.name.value, type: newType });
     if (!b) { toast('Bitte Name und Datum (TT.MM. oder TT.MM.JJJJ) angeben.', 'error'); return; }
     st.birthdays.push(b);
     n.name.value = n.date.value = '';
@@ -340,10 +341,11 @@ function birthdaysDialog() {
   modal({
     title: 'Geburtstage und Ereignisse', cls: 'mid',
     body: h('div', { class: 'pane' },
-      h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => importBirthdays(draw) }, 'Importieren …'), h('button', { onclick: () => download(new Blob([toCsv(st.birthdays)], { type: 'text/csv' }), 'Geburtstage.csv') }, 'Als CSV exportieren'),
+      h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => importBirthdays(draw) }, 'Importieren …'), h('button', { onclick: () => download(new Blob([toCsv(st.birthdays)], { type: 'text/csv' }), 'Ereignisse.csv') }, 'Als CSV exportieren'),
         h('label', { class: 'inline' }, 'Anzeige im Kalender', select([['year', 'Name *Jahrgang'], ['age', 'Name (Alter)'], ['both', 'Name *Jahrgang (Alter)'], ['none', 'nur Name']], st.options.birthYear, v => { st.options.birthYear = v; touched(); }))),
-      h('p', { class: 'hint' }, 'Import: Word-Kalenderblätter (.docx), CSV oder Text (Name;Datum), Kontakte (.vcf), JSON. Mehrere Dateien gleichzeitig sind möglich.'),
-      h('div', { class: 'row' }, n.name, n.date, h('button', { onclick: add }, 'Hinzufügen')), empty,
+      h('p', { class: 'hint' }, 'Import: Word-Kalenderblätter (.docx), CSV oder Text (Name;Datum, auf Wunsch mit Spalte „Art“), Kontakte (.vcf), JSON. Mehrere Dateien gleichzeitig sind möglich.'),
+      h('div', { class: 'row' }, select(TYPES, newType, v => { newType = v; }, { 'aria-label': 'Art des neuen Eintrags' }), n.name, n.date, h('button', { onclick: add }, 'Hinzufügen')),
+      h('p', { class: 'hint' }, 'Das Jahr ist das Jahr des Ereignisses (Geburt, Tod, Hochzeit …); daraus wird gezählt. Ein einmaliger Termin erscheint nur in seinem Jahr. Runde Hochzeitstage heißen von selbst Silberhochzeit, Goldene Hochzeit usw.'), empty,
       h('div', { class: 'scroll' }, h('table', { class: 'data' }, h('thead', {}, h('tr', {}, ['Name', 'Tag', 'Monat', 'Jahr', 'Art', '†', ''].map(t => h('th', {}, t)))), body))),
     buttons: [{ label: 'Alle löschen', cls: 'left danger', action: () => { ask('Alle Einträge löschen?', `${st.birthdays.length} Einträge werden unwiderruflich gelöscht.`, 'Löschen', true).then(y => { if (y) { st.birthdays = []; touched(); draw(); } }); return false; } }, { label: 'Fertig', cls: 'primary' }],
   });
@@ -355,12 +357,12 @@ async function importBirthdays(done) {
   const bad = [];
   for (const f of files) try { found.push(...await parseFile(f)); } catch (e) { bad.push(`${f.name}: ${e.message}`); }
   found = mergeBirthdays([], found).list;
-  if (!found.length) { toast(bad[0] || 'Keine Geburtstage gefunden.', 'error'); return; }
+  if (!found.length) { toast(bad[0] || 'Keine Ereignisse gefunden.', 'error'); return; }
   const on = new Set(found);
   modal({
     title: `${found.length} Einträge gefunden`, cls: 'mid',
     body: h('div', { class: 'pane' }, bad.length ? h('p', { class: 'warn' }, 'Nicht gelesen: ' + bad.join('; ')) : '', h('p', { class: 'hint' }, 'Abwählen, was nicht übernommen werden soll. Vorhandene Einträge werden nicht verdoppelt.'),
-      h('ul', { class: 'pick' }, found.map(b => h('li', {}, h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: true, onchange: e => (e.target.checked ? on.add(b) : on.delete(b)) }), `${fmtDay(b)} ${b.name}${b.died ? ' †' : ''}${b.year ? ' *' + b.year : ''}`, b.type === 'event' ? h('small', {}, ' Ereignis') : !b.year ? h('small', {}, ' ohne Jahrgang') : ''))))),
+      h('ul', { class: 'pick' }, found.map(b => h('li', {}, h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: true, onchange: e => (e.target.checked ? on.add(b) : on.delete(b)) }), `${fmtDay(b)} ${b.name}${b.died ? ' †' : ''}${b.year ? (b.type === 'birthday' ? ' *' : ' ') + b.year : ''}`, b.type !== 'birthday' ? h('small', {}, ' ' + typeLabel(b.type)) : !b.year ? h('small', {}, ' ohne Jahrgang') : ''))))),
     buttons: [{ label: 'Abbrechen' }, { label: 'Übernehmen', cls: 'primary', action: () => { const r = mergeBirthdays(st.birthdays, [...on]); st.birthdays = r.list; changed(true); done(); toast(`${r.added} neu, ${r.updated} ergänzt`); } }],
   });
 }
@@ -438,7 +440,7 @@ function dataDialog() {
       h('button', { class: 'primary block', onclick: () => exclusive(async progress => { progress('Sicherung wird erstellt …'); download(await makeBackup(st), `Kalender-Sicherung-${isoDate(new Date().getFullYear(), new Date().getMonth() + 1, new Date().getDate())}.zip`); return 'Sicherung erstellt'; }) }, 'Sicherung exportieren (ZIP mit Bildern)'),
       h('button', { class: 'block', onclick: async () => {
         const [f] = await pickFiles('.zip,application/zip');
-        if (!f || !await ask('Sicherung laden?', 'Der aktuelle Stand mit allen Jahren, Bildern, Geburtstagen und Templates wird ersetzt.', 'Ersetzen', true)) return;
+        if (!f || !await ask('Sicherung laden?', 'Der aktuelle Stand mit allen Jahren, Bildern, Ereignissen und Templates wird ersetzt.', 'Ersetzen', true)) return;
         exclusive(async progress => {
           const r = await readBackup(f, (i, n) => progress(`Bild ${i} von ${n} wird geladen …`));
           st = r.state;

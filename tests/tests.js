@@ -1,6 +1,6 @@
 // Aufruf: tests/index.html über einen lokalen Webserver öffnen. Alle Namen sind erfunden.
 import { computeBavaria, specialDays, cleanDays, easter, SOURCES, SPECIALS } from '../js/holidays.js';
-import { parseCsv, parseVcf, parseCell, parseDocx, parseDate, mergeBirthdays, birthdayLabel, toCsv, normBirthday } from '../js/birthdays.js';
+import { parseCsv, parseVcf, parseCell, parseDocx, parseDate, mergeBirthdays, birthdayLabel, toCsv, normBirthday, TYPES } from '../js/birthdays.js';
 import { BUILTIN, exactLayouts, scatterLayout, chooseTemplate, normTemplate } from '../js/layouts.js';
 import { writeZip, openZip } from '../js/zip.js';
 import { placeImage, renderPage, wrapCell, measure, dayMap } from '../js/render.js';
@@ -49,7 +49,7 @@ await test('Kalenderzellen', () => {
   eq(c('19 Kurt+\n*1944'), [['Kurt', 19, 1944, true, 'birthday']]);
   eq(c('6 Lea B.\nKai *1991\nTim * 2010'), [['Lea B.', 6, null, false, 'birthday'], ['Kai', 6, 1991, false, 'birthday'], ['Tim', 6, 2010, false, 'birthday']]);
   eq(c('22Otto *1931 + 5.4.2011'), [['Otto', 22, 1931, true, 'birthday']]);
-  eq(c('12\nHochzeits-\ntag'), [['Hochzeitstag', 12, null, false, 'event']]);
+  eq(c('12\nHochzeits-\ntag'), [['Hochzeitstag', 12, null, false, 'wedding']]);
   eq([c('17Pfingst-Montag'), c('26\n2.Weihnachtstag'), c('8'), c(''), c('Montag')], [[], [], [], [], []]);
 });
 await test('Namen, die wie Feiertage klingen', () => {
@@ -57,8 +57,20 @@ await test('Namen, die wie Feiertage klingen', () => {
   eq(n('8 Anna König'), ['Anna Königb']);
   eq(n('8 Valentin\n*2005'), ['Valentin2005b']);
   eq(n('8 Ostermann K.'), ['Ostermann K.b']);
-  eq(n('8 Goldene Hochzeit'), ['Goldene Hochzeite']);
+  eq(n('8 Goldene Hochzeit'), ['Goldene Hochzeitw']);
   eq([n('6 Nikolaus', 12), n('6 Heilige Drei Könige', 1), n('6 Dreikönig', 1), n('24 Heiligabend', 12), n('27 Fronleichnam'), n('28 1. Advent', 11), n('6 Christi Himmelfahrt'), n('28 Ostern', 3), n('29 Ostermontag', 3)].flat(), []);
+});
+await test('Ereignisarten', () => {
+  const l = (type, name, year, mode = 'year') => birthdayLabel(normBirthday({ type, name, year, day: 5, month: 6 }), 2027, mode);
+  eq([l('death', 'Otto', 2011), l('death', 'Otto', 2011, 'age'), l('death', 'Otto', 2011, 'none'), l('wedding', 'Eva & Tim', 2015), l('wedding', 'Eva & Tim', 2002), l('wedding', 'Hochzeitstag', 2002), l('nameday', 'Eva', 1990), l('jubilee', 'Firma', 2017), l('event', 'Fest', 2020), l('once', 'Umzug', 2027)],
+    ['Otto † 2011', 'Otto † (16 J.)', 'Otto †', 'Hochzeitstag Eva & Tim (12)', 'Silberhochzeit Eva & Tim', 'Hochzeitstag (25)', 'Namenstag Eva', 'Jubiläum Firma (10)', 'Fest (7)', 'Umzug']);
+  const all = TYPES.map(([type]) => normBirthday({ name: 'X ' + type, type, day: 5, month: 6, year: 2020 }));
+  eq(parseCsv(toCsv(all)).map(b => b.type), TYPES.map(t => t[0]));
+  eq(parseCsv('Name;Datum;Art\nFest;1.2.2020;Ereignis')[0].type, 'event');
+  eq(mergeBirthdays([], [{ name: 'A', day: 1, month: 1 }, { name: 'A', day: 1, month: 1, type: 'death' }, { name: 'A', day: 1, month: 1 }]).list.length, 2);
+  const s = normState({ year: 2027, birthdays: [2026, 2027, 2028].map(year => ({ name: 'T' + year, type: 'once', day: 5, month: 6, year })).concat({ name: 'Otto', type: 'death', day: 7, month: 6 }) });
+  eq(dayMap(view(s)).get('2027-06-05').map(i => i.text), ['T2027']);
+  for (const design of ['klassisch', 'nacht', 'familie']) ok(renderPage({ ...view(s), design }, 6, { meta: () => null, href: () => null }).join('').includes(design === 'nacht' ? '#5a6672' : '#e2e2ea'), design);
 });
 await test('Kontakt-Exporte', () => {
   eq(short(parseCsv('First Name,Middle Name,Last Name,Birthday\nAnna,,Muster,1980-02-01')), [['Anna Muster', 1, 2, 1980]]);

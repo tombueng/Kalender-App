@@ -13,7 +13,7 @@ Die App läuft vollständig im Browser. Es gibt keinen Server und kein Konto. Bi
 - **Collagen:** Bilder frei verschieben, skalieren, drehen und überlappen, mit Hilfslinien, Rahmen, Formen und Schatten. „Passgenau“ berechnet Anordnungen ohne Beschnitt, „Streuen“ wirft die Fotos locker auf das Blatt.
 - **Templates:** 77 Vorlagen für 1, 2, 3 und 4 Bilder. Eigene Templates erstellen, bearbeiten, exportieren und importieren.
 - **Feiertage Bayern:** von [feiertage-api.de](https://feiertage-api.de), ersatzweise [date.nager.at](https://date.nager.at). Ohne Netz werden die Termine berechnet. Muttertag, Advent, Fasching und andere Tage sind zuschaltbar.
-- **Geburtstage:** Import aus Word-Kalenderblättern (.docx), CSV/Text, Kontakten (.vcf) oder JSON, mit Jahrgang oder Alter.
+- **Ereignisse:** Geburtstag, Todestag, Hochzeitstag, Jahrestag, Jubiläum, Namenstag, Tauftag, einmaliger Termin und Sonstiges. Import aus Word-Kalenderblättern (.docx), CSV/Text, Kontakten (.vcf) oder JSON, mit Jahrgang oder Alter.
 - **Ausgabe:** Druck und PDF, einzelnes Blatt oder ganzer Kalender.
 - **Mehrere Kalender** und Jahre nebeneinander.
 
