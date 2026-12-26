@@ -63,6 +63,7 @@ function travel(d) {
 const hasContent = () => st.birthdays.length > 0 || store.usedImages(st).size > 0;
 function drawMain() {
   $('hello').hidden = hasContent();
+  $('hiddenEvents').hidden = cal().bdays || !st.birthdays.length;
   const sheets = renderPage(view(), cur, ctx, { prefix: 'm', screen: true }), host = $('sheets');
   while (host.children.length > sheets.length) host.lastChild.remove();
   sheets.forEach((s, i) => { if (!host.children[i]) host.append(h('div', { class: 'sheet' }, h('div'))); setSvg(host.children[i].firstChild, s); });
@@ -534,7 +535,7 @@ async function importBirthdays(done) {
     title: `${found.length} Einträge gefunden`, cls: 'mid',
     body: h('div', { class: 'pane' }, bad.length ? h('p', { class: 'warn' }, 'Nicht gelesen: ' + bad.join('; ')) : '', h('p', { class: 'hint' }, 'Abwählen, was nicht übernommen werden soll. Vorhandene Einträge werden nicht verdoppelt.'),
       h('ul', { class: 'pick' }, found.map(b => h('li', {}, h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: true, onchange: e => (e.target.checked ? on.add(b) : on.delete(b)) }), `${fmtDay(b)} ${b.name}${b.died ? ' †' : ''}${b.year ? (b.type === 'birthday' ? ' *' : ' ') + b.year : ''}`, b.type !== 'birthday' ? h('small', {}, ' ' + typeLabel(b.type)) : !b.year ? h('small', {}, ' ohne Jahrgang') : ''))))),
-    buttons: [{ label: 'Abbrechen' }, { label: 'Übernehmen', cls: 'primary', action: () => { const r = mergeBirthdays(st.birthdays, [...on]); st.birthdays = r.list; changed(true); done(); toast(`${r.added} neu, ${r.updated} ergänzt`); } }],
+    buttons: [{ label: 'Abbrechen' }, { label: 'Übernehmen', cls: 'primary', action: () => { const r = mergeBirthdays(st.birthdays, [...on]); st.birthdays = r.list; cal().bdays = true; changed(true); drawBar(); done(); toast(`${r.added} neu, ${r.updated} ergänzt`); } }],
   });
 }
 
@@ -699,6 +700,7 @@ function wire() {
   $('bRedo').addEventListener('click', () => travel(1));
   $('hPhotos').addEventListener('click', distributeDialog);
   $('hEvents').addEventListener('click', birthdaysDialog);
+  $('showEvents').addEventListener('click', () => { cal().bdays = true; changed(true); drawBar(); });
   $('hLoad').addEventListener('click', dataDialog);
   $('prev').addEventListener('click', () => goto(cur - 1));
   $('next').addEventListener('click', () => goto(cur + 1));
