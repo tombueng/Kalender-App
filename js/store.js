@@ -3,7 +3,7 @@ import { num, clamp, uid, clone } from './util.js';
 import { normLayout, normTemplate, chooseTemplate } from './layouts.js';
 import { normBirthday, sortBirthdays } from './birthdays.js';
 import { DESIGNS } from './designs.js';
-import { SPECIALS, cleanDays } from './holidays.js';
+import { SPECIALS, cleanDays, cleanFerien, landName, landKey } from './holidays.js';
 
 const DB = 'kalender-app';
 let db;
@@ -111,13 +111,13 @@ export function newCalendar(from, year = from?.year, name = from?.name) {
     avoid.push(tpl);
     return { count, tpl, layout: null, slots: [null, null, null, null], caption: '', title: i === 0 && from ? from.pages[0].title : '', foot: i === 0 && from ? from.pages[0].foot : '', design: null };
   });
-  return { name: name || 'Familienkalender', year, bdays: from ? from.bdays : true, design: from?.design || 'klassisch', format: from?.format || 'hoch', table: from?.table || 'auto', cover: from ? from.cover : true, pages };
+  return { name: name || 'Familienkalender', year, bdays: from ? from.bdays : true, land: from?.land || 'BY', ferien: from ? from.ferien : true, design: from?.design || 'klassisch', format: from?.format || 'hoch', table: from?.table || 'auto', cover: from ? from.cover : true, pages };
 }
 function normCalendar(c, year) {
   const base = newCalendar(null, year);
   if (!c || typeof c !== 'object') return base;
   return {
-    name: str(c.name, 60).trim() || base.name, year, bdays: c.bdays !== false,
+    name: str(c.name, 60).trim() || base.name, year, bdays: c.bdays !== false, land: landName(c.land) ? c.land : 'BY', ferien: c.ferien !== false,
     design: designId(c.design) || 'klassisch', format: c.format === 'quer' ? 'quer' : 'hoch', table: ['rows', 'cols', 'liste'].includes(c.table) ? c.table : 'auto', cover: c.cover !== false,
     pages: base.pages.map((b, i) => {
       const p = c.pages?.[i];
@@ -135,7 +135,7 @@ export function normState(s) {
   const now = new Date();
   const year = Math.round(num(s.year, now.getFullYear() + (now.getMonth() > 5 ? 1 : 0), 1990, 2100));
   const o = s.options || {}, sp = o.special || {};
-  const calendars = {}, holidays = {};
+  const calendars = {}, holidays = {}, school = {};
   for (const [id, c] of Object.entries(s.calendars || {})) {
     const y = Math.round(num(c?.year ?? id, 0));
     if (/^[\w-]{1,60}$/.test(id) && id !== '__proto__' && y >= 1990 && y <= 2100) calendars[id] = normCalendar(c, y);
@@ -143,19 +143,23 @@ export function normState(s) {
   const ids = Object.keys(calendars);
   let current = ids.find(id => id === s.current) || ids.find(id => calendars[id].year === year) || ids[0];
   if (!current) { current = String(year); calendars[current] = newCalendar(null, year); }
-  for (const [y, v] of Object.entries(s.holidays || {})) {
-    if (/^\d{4}$/.test(y) && v && Array.isArray(v.days)) holidays[y] = { source: str(v.source, 40), online: !!v.online, days: cleanDays(v.days, y) };
+  for (const [k, v] of Object.entries(s.holidays || {})) {
+    const [, land = 'BY', y] = /^(?:([A-Z]{2})-)?(\d{4})$/.exec(k) || []; // ältere Stände kannten nur Bayern
+    if (y && landName(land) && v && Array.isArray(v.days)) holidays[landKey(land, y)] = { source: str(v.source, 40), online: !!v.online, days: cleanDays(v.days, y, land) };
+  }
+  for (const [k, v] of Object.entries(s.school || {})) {
+    if (/^[A-Z]{2}-\d{4}$/.test(k) && landName(k.slice(0, 2)) && v && Array.isArray(v.list)) school[k] = { source: str(v.source, 40), list: cleanFerien(v.list) };
   }
   return {
-    version: 1, current, calendars, holidays,
+    version: 1, current, calendars, holidays, school,
     birthdays: sortBirthdays((Array.isArray(s.birthdays) ? s.birthdays : []).map(normBirthday).filter(Boolean)),
     templates: (Array.isArray(s.templates) ? s.templates : []).map(normTemplate).filter(Boolean),
     options: {
-      birthYear: ['year', 'age', 'both', 'none'].includes(o.birthYear) ? o.birthYear : 'year', himmelfahrt: o.himmelfahrt !== false, friedensfest: !!o.friedensfest,
+      birthYear: ['year', 'age', 'both', 'none'].includes(o.birthYear) ? o.birthYear : 'year', himmelfahrt: o.himmelfahrt !== false, friedensfest: !!o.friedensfest, fronleichnam: !!o.fronleichnam,
       special: Object.fromEntries(SPECIALS.map(([k], i) => [k, typeof sp[k] === 'boolean' ? sp[k] : i < 5])),
     },
   };
 }
 // Sicht für den Renderer: aktueller Kalender „flach“
-export const view = st => ({ ...st.calendars[st.current], holidays: st.holidays, birthdays: st.calendars[st.current].bdays ? st.birthdays : [], templates: st.templates, options: st.options });
+export const view = st => ({ ...st.calendars[st.current], holidays: st.holidays, school: st.school, birthdays: st.calendars[st.current].bdays ? st.birthdays : [], templates: st.templates, options: st.options });
 export { clone };

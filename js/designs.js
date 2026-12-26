@@ -13,7 +13,7 @@ const BASE = {
   headFont: F.kristen, headBg: '#ffffff', headInk: '#000000', headWeight: 400,
   numFont: F.rounded, numWeight: 700, textFont: F.rounded, textWeight: 400, capFont: F.lucida, capColor: '#000000',
   red: '#ff0000', line: '#000000', lineW: 9, inner: 'all', cellBg: '#ffffff', emptyBg: '#d9d9d9', weekendBg: null, holidayBg: null,
-  bdayBg: '#ffff66', bdayInk: '#000000', eventBg: '#e5b8b7', eventInk: '#c00000', deathBg: '#e2e2ea', deathInk: '#3c3c52', specialInk: '#ff0000', deco: null,
+  bdayBg: '#ffff66', bdayInk: '#000000', eventBg: '#e5b8b7', eventInk: '#c00000', deathBg: '#e2e2ea', deathInk: '#3c3c52', ferien: '#5fb3a6', ferienInk: '#1f6e62', specialInk: '#ff0000', deco: null,
 };
 
 const SEASON = ['#3f6c8f', '#5b6fa3', '#4f8a5b', '#6a9a3a', '#c2577a', '#c98a12', '#d4611f', '#b8483a', '#a5642a', '#9a4a1f', '#6d5a72', '#2f6b52'];
@@ -51,7 +51,7 @@ export const DESIGNS = [
   {
     ...BASE, id: 'nacht', name: 'Dunkel', table: 'cols', bg: '#1d2329', ink: '#eef1f3', titleFont: F.sans, titleWeight: 300, titleColor: '#ffffff', headFont: F.sans, headBg: '#1d2329', headInk: '#9fb0bd', headWeight: 600,
     numFont: F.sans, textFont: F.sans, capFont: F.sans, capColor: '#c5d0d8', cellBg: '#29313a', emptyBg: '#1d2329', line: '#1d2329', lineW: 8, red: '#ff8a7a', specialInk: '#ffc9a3',
-    bdayBg: '#e5c453', bdayInk: '#1d2329', eventBg: '#b8586a', eventInk: '#ffffff', deathBg: '#5a6672', deathInk: '#ffffff',
+    bdayBg: '#e5c453', bdayInk: '#1d2329', eventBg: '#b8586a', eventInk: '#ffffff', deathBg: '#5a6672', deathInk: '#ffffff', ferien: '#4fae9f', ferienInk: '#8fdccf',
   },
   {
     ...BASE, id: 'bunt', name: 'Kunterbunt', titleFont: F.kristen, titleColor: '#7a3db8', headFont: F.kristen, headInk: '#ffffff', headWeight: 700, headBg: ['#e4572e', '#f08a24', '#c99a00', '#4f9d4a', '#2b8fb3', '#5865c0', '#a0459f'],
@@ -73,7 +73,7 @@ export const DESIGNS = [
   },
   {
     ...BASE, id: 'zeitung', name: 'Zeitung', table: 'cols', titleFont: F.georgia, titleWeight: 700, headFont: F.georgia, headWeight: 700, numFont: F.georgia, textFont: F.georgia, capFont: F.georgia, capColor: '#333333', ink: '#111111',
-    line: '#111111', lineW: 3, inner: 'rows', emptyBg: '#ffffff', red: '#8c1a1a', specialInk: '#555555', bdayBg: '#e6e6e6', eventBg: '#e6e6e6', eventInk: '#111111',
+    line: '#111111', lineW: 3, inner: 'rows', emptyBg: '#ffffff', red: '#8c1a1a', specialInk: '#555555', ferien: '#9a9a9a', ferienInk: '#555555', bdayBg: '#e6e6e6', eventBg: '#e6e6e6', eventInk: '#111111',
     deco: (w, h, m, p) => (p.endsWith('b') ? '' : `<path d="M140 62H${w - 140}M140 312H${w - 140}" stroke="#111" stroke-width="9"/><path d="M140 76H${w - 140}M140 298H${w - 140}" stroke="#111" stroke-width="2.5"/>`),
   },
   {

@@ -72,6 +72,13 @@ main { grid-area: main; overflow: auto; padding: 12px 20px 24px; display: flex; 
 #sheets .sheet { background: #fff; box-shadow: 0 2px 10px #0003; width: min(100%, 720px); }
 #sheets.quer .sheet { width: min(100%, 940px); }
 #sheets svg { display: block; width: 100%; height: auto; }
+#sheets .sheet { position: relative; }
+.hot { cursor: text; }
+.hot[data-edit=day] { cursor: pointer; }
+.hot:hover { fill: #1d5f8a1f; stroke: var(--accent); stroke-width: 4; }
+.hot:focus-visible { outline: none; stroke: #e09a1f; stroke-width: 9; }
+.ghost { pointer-events: none; }
+#sheets .inline-edit { position: absolute; text-align: center; line-height: 1.23; padding: 2px 6px; min-height: 0; border: 0; border-radius: 4px; outline: 2px solid var(--accent); outline-offset: 0; resize: none; overflow: hidden; z-index: 2; }
 #sheets .slot { cursor: pointer; }
 #sheets .slot:hover .empty, .slot.drop .empty { fill: #d3e4ef; stroke: var(--accent); }
 #sheets .slot.drop { opacity: .7; }
@@ -104,6 +111,10 @@ dialog[open] { display: flex; flex-direction: column; }
 dialog::backdrop { background: #101a2199; }
 dialog.small { width: 460px; }
 dialog.mid { width: 780px; }
+dialog.day { width: 600px; }
+dialog.day::backdrop { background: transparent; }
+.entry { display: grid; grid-template-columns: 158px minmax(0, 1fr) 84px 44px 34px; gap: 6px; align-items: center; }
+.entry.new { grid-template-columns: 158px minmax(0, 1fr) 84px auto; }
 dialog.wide { width: 1240px; height: calc(100dvh - 24px); }
 dialog > header { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); }
 dialog > header .icon { border-color: transparent; background: none; }
@@ -158,6 +169,10 @@ dialog #toast { bottom: 88px; }
   .gallery { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); }
 }
 @media (max-width: 760px) {
+  .entry, .entry.new { grid-template-columns: minmax(0, 1fr) 80px 44px 34px; }
+  .entry > input[type=text] { grid-row: 1; grid-column: 1 / -1; }
+  .entry.new > button { grid-column: 3 / -1; padding: 6px 4px; font-size: 13px; }
+  dialog.day::backdrop { background: #101a2199; }
   .editor { grid-template: minmax(220px, 1fr) minmax(0, 1fr) / minmax(0, 1fr); }
   .side { border-left: 0; border-top: 1px solid var(--line); }
   dialog.wide { width: 100vw; height: 100dvh; max-width: none; max-height: none; border-radius: 0; }

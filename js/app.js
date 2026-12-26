@@ -4,7 +4,7 @@ import * as store from './store.js';
 import { DESIGNS, getDesign } from './designs.js';
 import { renderPage, dayMap, pageGeometry, slotBox, shapePath } from './render.js';
 import { templatesFor, findTemplate, layoutOf, chooseTemplate, exactLayouts, normTemplate, normLayout, BUILTIN } from './layouts.js';
-import { fetchHolidays, SPECIALS } from './holidays.js';
+import { fetchHolidays, fetchFerien, SPECIALS, LAENDER, PARTIAL, landName, landKey } from './holidays.js';
 import { parseFile, mergeBirthdays, normBirthday, sortBirthdays, toCsv, fmtDay, parseDate, TYPES, typeLabel } from './birthdays.js';
 import { openImageEditor } from './imageEditor.js';
 import { openCollage, useAspect } from './collage.js';
@@ -14,6 +14,7 @@ let st, cur = 1, busy = false;
 const $ = id => document.getElementById(id);
 const cal = () => st.calendars[st.current], page = () => cal().pages[cur], view = () => store.view(st);
 const ctx = { meta: store.imageMeta, href: store.previewUrl };
+const hkey = () => landKey(cal().land, cal().year);
 const pageName = p => (p === 0 ? 'Deckblatt' : MONTHS[p - 1]);
 const isPhoto = f => f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|avif|heic)$/i.test(f.name);
 const PHOTO = 'image/jpeg,image/png,image/webp,image/avif,image/gif';
@@ -29,7 +30,7 @@ addEventListener('pagehide', () => save.flush());
 function drawMain() {
   const sheets = renderPage(view(), cur, ctx, { prefix: 'm', screen: true }), host = $('sheets');
   while (host.children.length > sheets.length) host.lastChild.remove();
-  sheets.forEach((s, i) => { if (!host.children[i]) host.append(h('div', { class: 'sheet' })); setSvg(host.children[i], s); });
+  sheets.forEach((s, i) => { if (!host.children[i]) host.append(h('div', { class: 'sheet' }, h('div'))); setSvg(host.children[i].firstChild, s); });
   host.className = cal().format;
   $('pageTitle').textContent = `${pageName(cur)} ${cal().year}`;
   $('prev').disabled = cur === (cal().cover ? 0 : 1);
@@ -63,15 +64,17 @@ function drawBar() {
   $('year').value = cal().year;
   const all = Object.entries(st.calendars).sort(([, a], [, b]) => b.year - a.year || a.name.localeCompare(b.name, 'de'));
   $('settings').replaceChildren(
-    h('label', {}, 'Kalender', select([...all.map(([id, k]) => [id, `${k.name} ${k.year}`]), ['+new', '＋ Neuer Kalender …'], ['+rename', 'Umbenennen …'], ['+delete', 'Löschen …']], st.current, v => (v[0] === '+' ? calendarAction(v.slice(1)) : openCalendar(v)))),
+    h('label', {}, 'Kalender', select([...all.map(([id, k]) => [id, `${k.name} ${k.year}`]), ['+new', '＋ Neuer Kalender …'], ['+copy', 'Duplizieren …'], ['+rename', 'Umbenennen …'], ['+delete', 'Löschen …']], st.current, v => (v[0] === '+' ? calendarAction(v.slice(1)) : openCalendar(v)))),
+    h('label', {}, 'Bundesland', select(LAENDER, c.land, v => { c.land = v; refresh(); save(); loadHolidays(); })),
     h('label', {}, 'Design', select(DESIGNS.map(d => [d.id, d.name]), c.design, v => { c.design = v; changed(true); drawPanel(); }), h('button', { onclick: designsDialog }, 'Vorschau …')),
     h('label', {}, 'Format', select([['hoch', 'A4 hoch, 1 Blatt je Monat'], ['quer', 'A4 quer, Bild + Tabelle']], c.format, v => { c.format = v; changed(true); drawPanel(); })),
     h('label', {}, 'Tabelle', select([['auto', 'wie Design'], ['rows', 'Wochentage links'], ['cols', 'Wochentage oben'], ['liste', 'Tagesliste']], c.table, v => { c.table = v; changed(true); drawPanel(); })),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: c.cover, onchange: e => { c.cover = e.target.checked; if (cur === 0) cur = 1; refresh(); save(); } }), 'Deckblatt'),
-    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: c.bdays, onchange: e => { c.bdays = e.target.checked; changed(true); } }), 'Ereignisse zeigen'));
-  const hol = st.holidays[cal().year], s = $('holStatus');
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: c.bdays, onchange: e => { c.bdays = e.target.checked; changed(true); } }), 'Ereignisse zeigen'),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: c.ferien, onchange: e => { c.ferien = e.target.checked; changed(true); loadHolidays(); } }), 'Schulferien'));
+  const hol = st.holidays[hkey()], s = $('holStatus');
   s.className = hol ? (hol.online ? 'ok' : 'warn') : '';
-  s.textContent = !hol ? 'Feiertage werden geladen …' : hol.online ? `Feiertage Bayern ${cal().year} ✓` : `Feiertage ${cal().year} offline berechnet – erneut laden`;
+  s.textContent = !hol ? 'Feiertage werden geladen …' : hol.online ? `Feiertage ${landName(c.land)} ${c.year} ✓` : `Feiertage ${cal().year} offline berechnet – erneut laden`;
 }
 async function setYear(y) {
   y = Math.round(+y);
@@ -100,6 +103,13 @@ async function calendarAction(what) {
     const id = uid();
     st.calendars[id] = store.newCalendar(null, c.year, name);
     openCalendar(id);
+  } else if (what === 'copy') { // z. B. als Variante für ein anderes Bundesland; Bilder werden nur verwiesen, nicht kopiert
+    const name = await askText('Kalender duplizieren', 'Name der Kopie', `${c.name} (Kopie)`.slice(0, 60));
+    if (!name) return;
+    const id = uid();
+    st.calendars[id] = { ...clone(c), name };
+    openCalendar(id);
+    toast('Kopie angelegt. Bundesland und Design lassen sich jetzt unabhängig ändern.');
   } else if (what === 'rename') {
     const name = await askText('Kalender umbenennen', 'Name', c.name);
     if (name) { c.name = name; drawBar(); save(); }
@@ -112,12 +122,26 @@ async function calendarAction(what) {
   }
 }
 async function loadHolidays(force = false) {
-  const y = cal().year;
-  if (!force && st.holidays[y]?.online) return;
-  const r = await fetchHolidays(y);
-  if (r.online || !st.holidays[y]?.online) st.holidays[y] = r;
-  save();
-  if (y === cal().year) { drawMain(); drawRail(); drawBar(); }
+  const { year: y, land, ferien } = cal(), key = hkey();
+  const redraw = () => { save(); if (key === hkey()) { drawMain(); drawRail(); drawBar(); } };
+  await Promise.all([loadPublic(force, y, land, key, redraw), ferien && (force || !st.school[key]?.list.length) && loadFerien(y, land, key, redraw)]);
+}
+async function loadFerien(y, land, key, redraw) {
+  try {
+    const r = await fetchFerien(y, land);
+    if (!r.list.length) { toast(`Für ${landName(land)} ${y} sind noch keine Schulferien veröffentlicht.`); return; }
+    st.school[key] = r;
+    redraw();
+  } catch (e) {
+    console.warn('Schulferien nicht geladen:', e.message);
+    toast('Schulferien konnten nicht online geladen werden.', 'error');
+  }
+}
+async function loadPublic(force, y, land, key, redraw) {
+  if (!force && st.holidays[key]?.online) return;
+  const r = await fetchHolidays(y, land);
+  if (r.online || !st.holidays[key]?.online) st.holidays[key] = r;
+  redraw();
   if (!r.online) toast('Feiertage konnten nicht online geladen werden. Es werden berechnete Termine verwendet.', 'error');
   else if (force) toast(`Feiertage ${y} von ${r.source} geladen`);
 }
@@ -285,13 +309,105 @@ function drawPanel() {
         class: 'tpl', title: t.name, 'aria-label': 'Template ' + t.name, 'aria-pressed': String(!pg.layout && L.id === t.id), onclick: () => { pg.tpl = t.id; pg.layout = null; changed(); drawPanel(); },
       }, h('span', { html: miniLayout(t, asp) }), h('small', {}, t.name))))),
     h('section', {}, h('h3', {}, 'Texte'),
-      field(cur ? 'Überschrift' : 'Titel oben', pg.title, v => { pg.title = v; }, { placeholder: cur ? MONTHS[cur - 1] : 'z. B. Familie Muster', maxlength: 60 }),
-      h('label', { class: 'field' }, 'Bildunterschrift (mehrzeilig möglich)', h('textarea', { rows: 2, maxlength: 500, value: pg.caption, oninput: e => { pg.caption = e.target.value; changed(); } })),
-      cur === 0 ? field('Titel unten ({jahr} = Jahreszahl)', pg.foot, v => { pg.foot = v; }, { placeholder: 'Kalender {jahr}', maxlength: 60 }) : ''),
+      field(cur ? 'Überschrift' : 'Titel oben', pg.title, v => { pg.title = v; }, { 'data-f': 'title', placeholder: cur ? MONTHS[cur - 1] : 'z. B. Familie Muster', maxlength: 60 }),
+      h('label', { class: 'field' }, 'Bildunterschrift (mehrzeilig möglich)', h('textarea', { rows: 2, 'data-f': 'caption', maxlength: 500, value: pg.caption, oninput: e => { pg.caption = e.target.value; changed(); } })),
+      cur === 0 ? field('Titel unten ({jahr} = Jahreszahl)', pg.foot, v => { pg.foot = v; }, { 'data-f': 'foot', placeholder: 'Kalender {jahr}', maxlength: 60 }) : ''),
     h('section', {}, h('h3', {}, 'Design dieses Blatts'),
       select([['', `Wie Kalender (${getDesign(c.design).name})`], ...DESIGNS.map(d => [d.id, d.name])], pg.design || '', v => { pg.design = v || null; changed(); drawPanel(); }, { 'aria-label': 'Design dieses Blatts' })));
   panel.scrollTop = top;
 }
+
+// ---------- Direkt auf dem Blatt bearbeiten ----------
+function editText(zone) {
+  const kind = zone.dataset.edit, i = zone.dataset.i, pg = page(), use = pg.slots[i], sheet = zone.closest('.sheet'), { D, w, titleSize } = pageGeometry(view(), cur);
+  const scale = sheet.getBoundingClientRect().width / w, big = { font: D.titleFont, weight: D.titleWeight, color: D.titleColor, size: titleSize * scale, bg: D.bg, max: 60 };
+  const o = {
+    title: { ...big, hint: cur ? MONTHS[cur - 1] : 'Titel' }, foot: { ...big, hint: 'Kalender {jahr}' },
+    caption: { font: D.capFont, weight: 400, color: D.capColor, size: 44 * scale, bg: D.bg, max: 500, hint: 'Bildunterschrift' },
+    photo: { font: getDesign('geburtstag').titleFont, weight: 400, color: '#222', size: 40 * scale, bg: '#fff', max: 60, hint: 'Text' },
+  }[kind];
+  const obj = kind === 'photo' ? use : pg, prop = kind === 'photo' ? 'text' : kind, before = obj[prop] || '';
+  const multi = kind === 'caption', px = Math.max(o.size, matchMedia('(pointer: coarse)').matches ? 16 : 13); // unter 16 px zoomt iOS hinein
+  const set = v => { obj[prop] = v; const p = $('panel').querySelector(`[data-f="${kind}"]`); if (p) p.value = v; changed(); };
+  const inp = h(multi ? 'textarea' : 'input', { class: 'inline-edit', rows: multi && 1, type: !multi && 'text', maxlength: o.max, value: before, placeholder: o.hint, 'aria-label': zone.getAttribute('aria-label'), title: multi ? 'Enter: neue Zeile, Esc: verwerfen' : 'Enter: fertig, Esc: verwerfen' });
+  Object.assign(inp.style, { fontFamily: o.font, fontWeight: o.weight, fontSize: px + 'px', color: o.color, background: o.bg });
+  const place = () => {
+    const z = sheet.querySelector(`[data-edit="${kind}"]${i === undefined ? '' : `[data-i="${i}"]`}`);
+    if (!z) return;
+    const r = z.getBoundingClientRect(), s = sheet.getBoundingClientRect(), width = Math.min(s.width - 8, Math.max(r.width, multi ? s.width * .5 : 160));
+    inp.style.width = width + 'px';
+    inp.style.left = clamp(r.left + r.width / 2 - s.left - width / 2, 4, s.width - width - 4) + 'px';
+    if (multi) { inp.style.height = 'auto'; inp.style.height = inp.scrollHeight + 4 + 'px'; }
+    inp.style.top = Math.max(0, r.top + r.height / 2 - s.top - inp.offsetHeight / 2) + 'px';
+  };
+  let done = false;
+  const finish = back => {
+    if (done) return;
+    done = true;
+    inp.remove();
+    if (back) sheet.querySelector(`[data-edit="${kind}"]`)?.focus({ preventScroll: true });
+  };
+  inp.addEventListener('input', () => { set(inp.value); place(); });
+  inp.addEventListener('blur', () => finish(false));
+  inp.addEventListener('keydown', e => {
+    if (e.isComposing) return;
+    if (e.key === 'Escape') { e.preventDefault(); if (inp.value !== before) set(before); finish(true); }
+    if (e.key === 'Enter' && (!multi || e.ctrlKey || e.metaKey)) { e.preventDefault(); finish(true); }
+  });
+  sheet.append(inp);
+  place();
+  inp.focus({ preventScroll: true });
+  inp.select();
+}
+
+let dayType = 'birthday';
+function editDay(zone) {
+  const day = +zone.dataset.day, month = cur, y = cal().year, at = zone.getBoundingClientRect(), leap = month === 2 && day === 28 && daysInMonth(y, 2) === 28;
+  const list = h('div', { class: 'pane' }), touched = () => changed(true);
+  const mine = () => st.birthdays.filter(b => b.month === month && (b.day === day || (leap && b.day === 29)));
+  const yearBox = a => h('input', { type: 'number', min: 1800, max: 2200, class: 'yr', placeholder: 'Jahr', 'aria-label': 'Jahr', ...a });
+  const draw = () => list.replaceChildren(...mine().map(b => {
+    const upd = (k, v) => { const n = normBirthday({ ...b, [k]: v }); if (!n) { toast('Der Name fehlt.', 'error'); draw(); return; } Object.assign(b, n); touched(); if (k === 'type') draw(); };
+    return h('div', { class: 'entry' }, select(TYPES, b.type, v => upd('type', v), { 'aria-label': 'Art' }), h('input', { type: 'text', maxlength: 60, value: b.name, 'aria-label': 'Name', onchange: e => upd('name', e.target.value) }), yearBox({ value: b.year ?? '', onchange: e => upd('year', e.target.value) }),
+      b.type === 'birthday' ? h('label', { class: 'check', title: 'Verstorben' }, h('input', { type: 'checkbox', checked: b.died, 'aria-label': 'Verstorben', onchange: e => upd('died', e.target.checked) }), '†') : h('span'),
+      h('button', { class: 'icon', 'aria-label': `${b.name} löschen`, onclick: () => { st.birthdays = st.birthdays.filter(x => x !== b); touched(); draw(); name.focus(); } }, '✕'));
+  }));
+  const name = h('input', { type: 'text', maxlength: 60, placeholder: 'Neuer Eintrag: Name', 'aria-label': 'Name des neuen Eintrags' }), year = yearBox({ 'aria-label': 'Jahr des neuen Eintrags' });
+  const add = () => {
+    const b = normBirthday({ name: name.value, day, month, year: year.value || (dayType === 'once' ? y : null), type: dayType });
+    if (!b) return false;
+    st.birthdays.push(b);
+    sortBirthdays(st.birthdays);
+    name.value = year.value = '';
+    touched();
+    draw();
+    return true;
+  };
+  const enter = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (add()) name.focus(); else m.close(); } };
+  name.addEventListener('keydown', enter);
+  year.addEventListener('keydown', enter);
+  const days = dayMap(view()), date = isoDate(y, month, day), free = (days.get(date) || []).filter(i => i.kind === 'holiday' || i.kind === 'special').map(i => i.text);
+  if (days.free.has(date)) free.push(days.free.get(date).name);
+  draw();
+  const m = modal({
+    title: new Date(y, month - 1, day).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }), cls: 'day',
+    body: h('div', { class: 'pane' },
+      free.length ? h('div', { class: 'row' }, h('span', { class: 'hint' }, free.join(', ')), h('button', { onclick: () => { m.close(); holidaysDialog(); } }, 'Feiertage …')) : '',
+      list,
+      h('div', { class: 'entry new' }, select(TYPES, dayType, v => { dayType = v; name.focus(); }, { 'aria-label': 'Art des neuen Eintrags' }), name, year, h('button', { class: 'primary', onclick: () => { if (add()) name.focus(); else toast('Bitte einen Namen eingeben.', 'error'); } }, 'Hinzufügen')),
+      cal().bdays ? '' : h('label', { class: 'check warn' }, h('input', { type: 'checkbox', onchange: e => { cal().bdays = e.target.checked; touched(); drawBar(); } }), 'Ereignisse sind in diesem Kalender ausgeblendet – anzeigen')),
+    buttons: [{ label: 'Alle Ereignisse …', cls: 'left', action: () => { setTimeout(birthdaysDialog); } }, { label: 'Fertig', cls: 'primary' }],
+    onclose: () => add(), // auch noch nicht hinzugefügten Text übernehmen
+  });
+  m.dlg.addEventListener('keydown', e => { if (e.key === 'Escape') name.value = ''; });
+  m.dlg.addEventListener('pointerdown', e => { const r = m.dlg.getBoundingClientRect(); if (e.target === m.dlg && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) m.close(); });
+  if (innerWidth > 700) { // direkt am angeklickten Tag aufklappen, darüber wenn unten kein Platz ist
+    const r = m.dlg.getBoundingClientRect(), below = at.bottom + 6 + r.height <= innerHeight - 8;
+    Object.assign(m.dlg.style, { margin: 0, left: clamp(at.left, 8, innerWidth - r.width - 8) + 'px', top: clamp(below ? at.bottom + 6 : at.top - r.height - 6, 8, Math.max(8, innerHeight - r.height - 8)) + 'px' });
+  }
+  name.focus();
+}
+const editZone = z => (z.dataset.edit === 'day' ? editDay(z) : editText(z));
 
 // ---------- Design-Galerie ----------
 function designsDialog() {
@@ -328,7 +444,7 @@ function birthdaysDialog() {
   let newType = 'birthday';
   const n = { name: h('input', { type: 'text', placeholder: 'Name', maxlength: 60, 'aria-label': 'Neuer Name' }), date: h('input', { type: 'text', placeholder: 'TT.MM.JJJJ', 'aria-label': 'Datum' }) };
   const add = () => {
-    const b = normBirthday({ ...parseDate(n.date.value), name: n.name.value, type: newType });
+    const date = parseDate(n.date.value), b = normBirthday({ ...date, year: date?.year || (newType === 'once' ? cal().year : null), name: n.name.value, type: newType });
     if (!b) { toast('Bitte Name und Datum (TT.MM. oder TT.MM.JJJJ) angeben.', 'error'); return; }
     st.birthdays.push(b);
     n.name.value = n.date.value = '';
@@ -369,19 +485,22 @@ async function importBirthdays(done) {
 
 // ---------- Feiertage ----------
 function holidaysDialog() {
-  const list = h('ul', { class: 'plain' }), src = h('p', { class: 'hint' });
+  const list = h('ul', { class: 'plain' }), src = h('p', { class: 'hint' }), fer = h('ul', { class: 'plain' }), fsrc = h('p', { class: 'hint' }), land = cal().land;
+  const de = d => d.split('-').reverse().join('.');
   const draw = () => {
-    const d = st.holidays[cal().year];
+    const d = st.holidays[hkey()], s = st.school[hkey()];
+    fsrc.textContent = !cal().ferien ? 'Schulferien sind für diesen Kalender ausgeschaltet.' : s ? `Quelle: ${s.source}. Ohne Gewähr, bewegliche Ferientage der einzelnen Schulen fehlen.` : 'Noch nicht geladen oder noch nicht veröffentlicht.';
+    fer.replaceChildren(...(cal().ferien && s ? s.list : []).map(x => h('li', {}, `${de(x.start)}${x.end === x.start ? '' : ' – ' + de(x.end)}  ${x.name}`)));
     src.textContent = d ? (d.online ? `Quelle: ${d.source}` : 'Online-Abruf war nicht möglich, die Termine sind berechnet.') : 'Noch nicht geladen.';
-    list.replaceChildren(...(d?.days || []).map(x => h('li', {}, x.date.split('-').reverse().join('.') + '  ' + x.name)));
+    list.replaceChildren(...(d?.days || []).map(x => h('li', {}, de(x.date) + '  ' + x.name)));
   };
   const tick = (label, get, set) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: get, onchange: e => { set(e.target.checked); changed(true); } }), label);
   const o = st.options;
   draw();
   modal({
-    title: `Feiertage Bayern ${cal().year}`, cls: 'mid',
-    body: h('div', { class: 'pane cols2' }, h('div', {}, src, list, h('button', { onclick: async e => { const b = e.target; b.disabled = true; await loadHolidays(true); draw(); b.disabled = false; } }, 'Neu laden')),
-      h('div', {}, h('h3', {}, 'Nur in Teilen Bayerns'), tick('Mariä Himmelfahrt (15.8.)', o.himmelfahrt, v => { o.himmelfahrt = v; }), tick('Augsburger Friedensfest (8.8.)', o.friedensfest, v => { o.friedensfest = v; }),
+    title: `Feiertage und Ferien ${landName(land)} ${cal().year}`, cls: 'mid',
+    body: h('div', { class: 'pane cols2' }, h('div', {}, h('h3', {}, 'Feiertage'), src, list, h('h3', {}, 'Schulferien'), fsrc, fer, h('button', { onclick: async e => { const b = e.target; b.disabled = true; await loadHolidays(true); draw(); b.disabled = false; } }, 'Neu laden')),
+      h('div', {}, PARTIAL[land] ? [h('h3', {}, 'Nur in Teilen des Landes'), PARTIAL[land].map(([k, , l]) => tick(l, o[k], v => { o[k] = v; }))] : '',
         h('h3', {}, 'Besondere Tage'), SPECIALS.map(([k, l]) => tick(l, o.special[k], v => { o.special[k] = v; })))),
     buttons: [{ label: 'Fertig', cls: 'primary' }],
   });
@@ -498,7 +617,8 @@ function wire() {
   $('prev').addEventListener('click', () => goto(cur - 1));
   $('next').addEventListener('click', () => goto(cur + 1));
   const sheets = $('sheets');
-  sheets.addEventListener('click', e => { const g = e.target.closest('[data-slot]'); if (g) editImage(+g.dataset.slot); });
+  sheets.addEventListener('keydown', e => { const z = (e.key === 'Enter' || e.key === ' ') && e.target.closest('[data-edit]'); if (z) { e.preventDefault(); editZone(z); } });
+  sheets.addEventListener('click', e => { const z = e.target.closest('[data-edit]'), g = e.target.closest('[data-slot]'); if (z) editZone(z); else if (g) editImage(+g.dataset.slot); });
   addEventListener('keydown', e => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') { e.preventDefault(); if (!document.querySelector('dialog[open]')) printDialog(); return; }
     if (document.querySelector('dialog[open]') || e.target.matches('input,select,textarea') || e.ctrlKey || e.altKey || e.metaKey) return;

@@ -1,10 +1,10 @@
 # Kalender-App
 
-Jahreskalender mit eigenen Fotos, bayerischen Feiertagen und Geburtstagen gestalten, drucken und als PDF speichern.
+Jahreskalender mit eigenen Fotos, Feiertagen, Schulferien und Geburtstagen gestalten, drucken und als PDF speichern.
 
 **App öffnen: https://tombueng.github.io/Kalender-App/**
 
-Die App läuft vollständig im Browser. Es gibt keinen Server und kein Konto. Bilder, Geburtstage und Kalender bleiben auf dem eigenen Gerät. Online abgerufen werden nur die Feiertage; dabei wird ausschließlich das Jahr übertragen.
+Die App läuft vollständig im Browser. Es gibt keinen Server und kein Konto. Bilder, Geburtstage und Kalender bleiben auf dem eigenen Gerät. Online abgerufen werden nur Feiertage und Schulferien; dabei werden ausschließlich Jahr und Bundesland übertragen.
 
 ## Funktionen
 
@@ -12,7 +12,10 @@ Die App läuft vollständig im Browser. Es gibt keinen Server und kein Konto. Bi
 - **Bilder:** 1 bis 4 pro Blatt, einzeln, per Ziehen und Ablegen oder über „Fotos verteilen“ für das ganze Jahr. Zuschneiden, drehen, skalieren, spiegeln, einpassen. Das Original bleibt erhalten.
 - **Collagen:** Bilder frei verschieben, skalieren, drehen und überlappen, mit Hilfslinien, Rahmen, Formen und Schatten. „Passgenau“ berechnet Anordnungen ohne Beschnitt, „Streuen“ wirft die Fotos locker auf das Blatt.
 - **Templates:** 77 Vorlagen für 1, 2, 3 und 4 Bilder. Eigene Templates erstellen, bearbeiten, exportieren und importieren.
-- **Feiertage Bayern:** von [feiertage-api.de](https://feiertage-api.de), ersatzweise [date.nager.at](https://date.nager.at). Ohne Netz werden die Termine berechnet. Muttertag, Advent, Fasching und andere Tage sind zuschaltbar.
+- **Bundesland:** je Kalender wählbar (voreingestellt Bayern). Mit „Duplizieren“ entstehen Varianten desselben Kalenders für andere Länder.
+- **Schulferien:** von [openholidaysapi.org](https://www.openholidaysapi.org), als farbiger Streifen am Tag, abschaltbar.
+- **Feiertage:** von [feiertage-api.de](https://feiertage-api.de), ersatzweise [date.nager.at](https://date.nager.at). Ohne Netz werden die Termine berechnet. Muttertag, Advent, Fasching und andere Tage sind zuschaltbar.
+- **Direkt bearbeiten:** Überschrift, Bildunterschrift, Polaroid-Text oder einen Tag auf dem Blatt anklicken und lostippen.
 - **Ereignisse:** Geburtstag, Todestag, Hochzeitstag, Jahrestag, Jubiläum, Namenstag, Tauftag, einmaliger Termin und Sonstiges. Import aus Word-Kalenderblättern (.docx), CSV/Text, Kontakten (.vcf) oder JSON, mit Jahrgang oder Alter.
 - **Ausgabe:** Druck und PDF, einzelnes Blatt oder ganzer Kalender.
 - **Mehrere Kalender** und Jahre nebeneinander.

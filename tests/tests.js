@@ -1,5 +1,5 @@
 // Aufruf: tests/index.html über einen lokalen Webserver öffnen. Alle Namen sind erfunden.
-import { computeBavaria, specialDays, cleanDays, easter, SOURCES, SPECIALS } from '../js/holidays.js';
+import { computeDays, LAENDER, cleanFerien, parseFerien, specialDays, cleanDays, easter, SOURCES, SPECIALS } from '../js/holidays.js';
 import { parseCsv, parseVcf, parseCell, parseDocx, parseDate, mergeBirthdays, birthdayLabel, toCsv, normBirthday, TYPES } from '../js/birthdays.js';
 import { BUILTIN, exactLayouts, scatterLayout, chooseTemplate, normTemplate } from '../js/layouts.js';
 import { writeZip, openZip } from '../js/zip.js';
@@ -19,8 +19,27 @@ const by = (l, n) => l.find(d => d.name === n)?.date;
 await test('Kalenderarithmetik', () => { eq([weekday(2027, 1, 1), weekday(2027, 8, 1), daysInMonth(2028, 2), daysInMonth(2100, 2)], [4, 6, 29, 28]); });
 await test('Ostern', () => eq([2024, 2025, 2027, 2038].map(easter), [[3, 31], [4, 20], [3, 28], [4, 25]]));
 await test('Bayern berechnet 2027', () => {
-  const l = computeBavaria(2027);
+  const l = computeDays(2027, 'BY');
   eq(['Karfreitag', 'Christi Himmelfahrt', 'Pfingstmontag', 'Fronleichnam'].map(n => by(l, n)), ['2027-03-26', '2027-05-06', '2027-05-17', '2027-05-27']);
+});
+await test('Feiertage aller Länder 2027', () => {
+  // gesetzliche Feiertage einschließlich der nur teilweise geltenden (Fronleichnam in SN/TH, Friedensfest in BY)
+  eq(LAENDER.map(([k]) => computeDays(2027, k).length), [12, 14, 10, 12, 10, 10, 10, 11, 10, 11, 11, 12, 12, 11, 10, 12]);
+  eq(by(computeDays(2027, 'SN'), 'Buß- und Bettag'), '2027-11-17');
+  const raw = [{ name: 'Reformationstag', date: '2027-10-31' }, { name: 'Buß- und Bettag', date: '2027-11-17' }];
+  eq(['BW', 'SN', 'NI'].map(k => cleanDays(raw, 2027, k).length), [0, 2, 1]);
+});
+await test('Schulferien', () => {
+  const t = (name, startDate, endDate, x = {}) => ({ name: [{ language: 'DE', text: name }], startDate, endDate, ...x });
+  const list = cleanFerien(parseFerien([t('Sommerferien', '2027-07-30', '2027-08-03'), t('Inselferien', '2027-08-01', '2027-08-09', { comment: [{ text: 'Inseln Sylt' }] }), t('BBS', '2027-08-01', '2027-08-20', { groups: [{ code: 'DE-MV-BBS' }] }), t('Falsch', '2027-09-09', '2027-09-01')]));
+  eq(list, [{ name: 'Sommerferien', start: '2027-07-30', end: '2027-08-03' }]);
+  const s = normState({ year: 2027, calendars: { a: { year: 2027, land: 'HE' } }, current: 'a', school: { 'HE-2027': { list }, 'XX-2027': { list } }, holidays: { 2027: { online: true, days: [{ name: 'Neujahr', date: '2027-01-01' }] } } });
+  eq([Object.keys(s.school), Object.keys(s.holidays), s.calendars.a.land], [['HE-2027'], ['BY-2027'], 'HE']);
+  const free = dayMap(view(s)).free;
+  eq([...free].filter(([, v]) => v.first).map(([k]) => k), ['2027-07-30', '2027-08-01']);
+  eq(free.size, 5);
+  s.calendars.a.ferien = false;
+  eq(dayMap(view(s)).free.size, 0);
 });
 await test('Besondere Tage', () => {
   const all = Object.fromEntries(SPECIALS.map(([k]) => [k, true])), l = specialDays(2027, all);
@@ -31,7 +50,7 @@ await test('Feiertagsquellen', () => {
   eq(cleanDays([{ name: 'Buß- und Bettag', date: '2027-11-17' }], 2027), []);
   eq(by(specialDays(2027, { bettag: true }), 'Buß- und Bettag'), '2027-11-17');
   eq(cleanDays(SOURCES[0].parse({ Neujahrstag: { datum: '2027-01-01' }, Falsch: { datum: '2026-01-01' }, Kaputt: null }), 2027), [{ date: '2027-01-01', name: 'Neujahr' }]);
-  eq(SOURCES[1].parse([{ global: true, localName: 'A', date: 'x' }, { global: false, counties: ['DE-BE'], localName: 'B' }, { global: false, counties: ['DE-BY'], localName: 'C', date: 'y' }]).map(d => d.name), ['A', 'C']);
+  eq(SOURCES[1].parse([{ global: true, localName: 'A', date: 'x' }, { global: false, counties: ['DE-BE'], localName: 'B' }, { global: false, counties: ['DE-BY'], localName: 'C', date: 'y' }], 'BY').map(d => d.name), ['A', 'C']);
 });
 await test('Datumsformate', () => {
   eq(['1.2.1980', '01.02.', '1980-02-01', '--02-01', '1. Februar 1980', '3.4.75'].map(s => { const d = parseDate(s); return [d.day, d.month, d.year]; }),
@@ -71,6 +90,14 @@ await test('Ereignisarten', () => {
   const s = normState({ year: 2027, birthdays: [2026, 2027, 2028].map(year => ({ name: 'T' + year, type: 'once', day: 5, month: 6, year })).concat({ name: 'Otto', type: 'death', day: 7, month: 6 }) });
   eq(dayMap(view(s)).get('2027-06-05').map(i => i.text), ['T2027']);
   for (const design of ['klassisch', 'nacht', 'familie']) ok(renderPage({ ...view(s), design }, 6, { meta: () => null, href: () => null }).join('').includes(design === 'nacht' ? '#5a6672' : '#e2e2ea'), design);
+});
+await test('Klickflächen nur am Bildschirm', () => {
+  const s = normState({ year: 2027 }), c = { meta: () => null, href: () => null };
+  for (const format of ['hoch', 'quer']) for (const table of ['rows', 'cols', 'liste']) {
+    Object.assign(s.calendars[2027], { format, table });
+    const on = renderPage(view(s), 8, c, { screen: true }).join(''), off = renderPage(view(s), 8, c).join('');
+    eq([on.split('data-day=').length - 1, /data-edit="title"/.test(on), /data-edit="caption"/.test(on), /hot|ghost/.test(off)], [31, true, true, false]);
+  }
 });
 await test('Kontakt-Exporte', () => {
   eq(short(parseCsv('First Name,Middle Name,Last Name,Birthday\nAnna,,Muster,1980-02-01')), [['Anna Muster', 1, 2, 1980]]);

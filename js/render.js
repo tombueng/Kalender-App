@@ -3,7 +3,7 @@ import { esc, MONTHS, WD_LONG, WD_SHORT, daysInMonth, weekday, isoDate, isLeap }
 import { getDesign } from './designs.js';
 import { layoutOf } from './layouts.js';
 import { birthdayLabel } from './birthdays.js';
-import { specialDays } from './holidays.js';
+import { specialDays, landKey, PARTIAL } from './holidays.js';
 
 const f = n => +n.toFixed(2);
 let mctx;
@@ -26,6 +26,12 @@ function fitted(x, y, s, font, weight, size, maxW, fill, anchor = 'middle') {
   const w = measure(s, font, weight, size);
   return textEl(x, y, s, font, weight, w > maxW ? size * maxW / w : size, fill, anchor);
 }
+
+// Anklickbare Flächen zum direkten Bearbeiten; nur am Bildschirm, nie in Druck oder PDF
+const hot = (x, y, w, h, edit, label, data = '') =>
+  `<rect class="hot" x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" fill="transparent" data-edit="${edit}" ${data} role="button" tabindex="0" aria-label="${esc(label)}"/>`;
+const hotDay = (x, y, w, h, m, d, items) => hot(x, y, w, h, 'day', `${d}. ${MONTHS[m - 1]}${items.length ? ': ' + items.map(i => i.text).join(', ') : ''} – bearbeiten`, `data-day="${d}"`);
+const ghost = (x, y, s, size, fill) => `<text class="ghost" x="${f(x)}" y="${f(y)}" font-family="sans-serif" font-size="${f(size)}" fill="${fill}" fill-opacity=".55" text-anchor="middle">${esc(s)}</text>`;
 
 // ---------- Bilder ----------
 export function shapePath(shape, w, h, rad = 0) { // zentriert um 0/0
@@ -96,9 +102,11 @@ export function slotsMarkup(layout, page, area, ctx, prefix, screen) {
     }
     if (s.frame === 'thin') g += `<path d="${inner}" fill="none" stroke="#222" stroke-width="4"/>`;
     g += '</g>';
-    if (s.frame === 'polaroid' && s.shape === 'rect' && im?.text) {
-      const strip = (b.h - b.ih) / 2 - b.oy;
-      g += fitted(0, b.h / 2 - strip * .32, im.text, getDesign('geburtstag').titleFont, 400, strip * .5, b.iw, '#222');
+    if (s.frame === 'polaroid' && s.shape === 'rect') {
+      const strip = (b.h - b.ih) / 2 - b.oy, edit = screen === 'edit' && href;
+      if (im?.text) g += fitted(0, b.h / 2 - strip * .32, im.text, getDesign('geburtstag').titleFont, 400, strip * .5, b.iw, '#222');
+      else if (edit) g += ghost(0, b.h / 2 - strip * .38, '+ Text', strip * .3, '#222');
+      if (edit) g += hot(-b.iw / 2, b.h / 2 - strip, b.iw, strip, 'photo', `Text auf Polaroid ${i + 1} bearbeiten`, `data-i="${i}"`);
     }
     return g + '</g>';
   }).join('');
@@ -108,8 +116,8 @@ export function slotsMarkup(layout, page, area, ctx, prefix, screen) {
 export function dayMap(state) {
   const y = state.year, map = new Map();
   const add = (date, item) => { if (!map.has(date)) map.set(date, []); map.get(date).push(item); };
-  const o = state.options;
-  const hol = (state.holidays[y]?.days || []).filter(d => (o.friedensfest || !/friedensfest/i.test(d.name)) && (o.himmelfahrt || !/mari(ä|ae) himmelfahrt/i.test(d.name)));
+  const o = state.options, key = landKey(state.land, y);
+  const hol = (state.holidays[key]?.days || []).filter(d => !PARTIAL[state.land]?.some(([k, re]) => !o[k] && re.test(d.name)));
   for (const d of hol) add(d.date, { text: d.name, kind: 'holiday' });
   const taken = new Set(hol.map(d => d.date + d.name));
   for (const d of specialDays(y, o.special)) if (!taken.has(d.date + d.name)) add(d.date, { text: d.name, kind: 'special' });
@@ -117,6 +125,14 @@ export function dayMap(state) {
     if (b.year && (b.type === 'once' ? b.year !== y : b.year > y)) continue;
     const leap = b.month === 2 && b.day === 29 && !isLeap(y);
     add(isoDate(y, b.month, leap ? 28 : b.day), { text: birthdayLabel(b, y, o.birthYear) + (leap ? ' (29.2.)' : ''), kind: ['birthday', 'death'].includes(b.type) ? b.type : 'event' });
+  }
+  // Schulferien liegen getrennt: Datum -> { name, first }; der Name steht am ersten Ferientag jedes Monats
+  map.free = new Map();
+  if (state.ferien) for (const r of state.school?.[key]?.list || []) {
+    for (let m = 1; m <= 12; m++) for (let d = 1, n = daysInMonth(y, m); d <= n; d++) {
+      const date = isoDate(y, m, d);
+      if (date >= r.start && date <= r.end && !map.free.has(date)) map.free.set(date, { name: r.name, first: date === r.start || d === 1 });
+    }
   }
   return map;
 }
@@ -167,7 +183,7 @@ function personal(items, D) {
 }
 
 // Tagesliste: eine Zeile je Tag, auf Querblättern zweispaltig
-function dayList(box, y4, m, D, days, big) {
+function dayList(box, y4, m, D, days, big, screen) {
   const n = daysInMonth(y4, m), cols = big ? 2 : 1, per = big ? 16 : 31, gap = 50, w = (box.w - gap * (cols - 1)) / cols, rh = box.h / per, size = big ? 56 : 42;
   let s = '';
   for (let d = 1; d <= n; d++) {
@@ -177,11 +193,20 @@ function dayList(box, y4, m, D, days, big) {
     const dark = D.id === 'nacht' && lit, red = has('holiday') || wd === 6, ink = dark ? lit : red ? D.red : D.ink;
     s += `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(rh)}" fill="${bg}"/>`;
     s += textEl(x + 14, base, WD_SHORT[wd], D.textFont, 400, size * .8, ink) + textEl(x + size * 3.1, base, String(d), D.numFont, D.numWeight, size, ink, 'end');
+    const free = days.free?.get(isoDate(y4, m, d));
+    let room = 0;
+    if (free) {
+      const fs = size * .55;
+      s += `<rect x="${f(x + w - 12)}" y="${f(y)}" width="12" height="${f(rh)}" fill="${D.ferien}"/>`;
+      if (free.first) { room = measure(free.name, D.textFont, 400, fs) + 14; s += textEl(x + w - 20, y + rh / 2 + fs * .35, free.name, D.textFont, 400, fs, dark ? lit : D.ferienInk, 'end'); }
+      room += 14;
+    }
     if (items.length) {
       const left = size * 3.45, col = lit || (has('holiday') ? D.red : D.specialInk);
-      const fit = wrapCell([items.map(i => i.text).join(', ')], w - left - 12, rh - 8, 0, size * .8, D.textFont, D.textWeight, size * .85, 15), top = y + rh / 2 - (fit.lines.length - 1) * fit.lh / 2 + fit.size * .35;
+      const fit = wrapCell([items.map(i => i.text).join(', ')], w - left - 12 - room, rh - 8, 0, size * .8, D.textFont, D.textWeight, size * .85, 15), top = y + rh / 2 - (fit.lines.length - 1) * fit.lh / 2 + fit.size * .35;
       fit.lines.forEach((l, i) => { s += textEl(x + left, top + i * fit.lh, l.s, D.textFont, D.textWeight, fit.size, col); });
     }
+    if (screen) s += hotDay(x, y, w, rh, m, d, items);
   }
   const lw = Math.min(D.lineW, 4);
   for (let c = 0; c < cols; c++) {
@@ -191,7 +216,7 @@ function dayList(box, y4, m, D, days, big) {
   return s;
 }
 
-function cell(x, y, w, h, d, y4, m, D, days, numSize, maxText = 40) {
+function cell(x, y, w, h, d, y4, m, D, days, numSize, maxText, screen) {
   if (D.numScale) { numSize *= D.numScale; maxText *= 1.2; }
   const items = days.get(isoDate(y4, m, d)) || [], wd = weekday(y4, m, d);
   const has = k => items.some(i => i.kind === k);
@@ -202,8 +227,18 @@ function cell(x, y, w, h, d, y4, m, D, days, numSize, maxText = 40) {
   const pad = Math.min(16, w * .05), nw = measure(String(d), D.numFont, D.numWeight, numSize);
   let s = `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" fill="${bg}"/>`;
   s += textEl(x + pad, y + numSize * 1.0, String(d), D.numFont, D.numWeight, numSize, has('holiday') || wd === 6 ? red : ink);
+  const free = days.free?.get(isoDate(y4, m, d)), bar = free ? numSize * .25 + D.lineW / 2 : 0;
+  let low = bar;
+  if (free) {
+    s += `<rect x="${f(x)}" y="${f(y + h - bar)}" width="${f(w)}" height="${f(bar)}" fill="${D.ferien}"/>`;
+    if (free.first) {
+      const fs = numSize * .5;
+      s += fitted(x + pad, y + h - bar - fs * .28, free.name, D.textFont, 400, fs, w - 2 * pad, lit && D.id === 'nacht' ? lit : D.ferienInk, 'start');
+      low += fs * 1.1;
+    }
+  }
   if (items.length) {
-    const max = Math.min(numSize * .9, maxText), wrap = texts => wrapCell(texts, w - 2 * pad, h - numSize * .1 - 6, nw + numSize * .3, numSize * 1.06, D.textFont, D.textWeight, max, 15);
+    const max = Math.min(numSize * .9, maxText), wrap = texts => wrapCell(texts, w - 2 * pad, h - low - numSize * .1 - 6, nw + numSize * .3, numSize * 1.06, D.textFont, D.textWeight, max, 15);
     let fit = wrap(items.map(i => i.text));
     if (items.length > 2 && fit.size < 26) { // viele Einträge: fortlaufend statt je Zeile, wenn das größer lesbar ist
       const flow = wrap([items.map(i => i.text).join(', ')]);
@@ -212,12 +247,12 @@ function cell(x, y, w, h, d, y4, m, D, days, numSize, maxText = 40) {
     const color = { holiday: red, special: lit && D.id === 'nacht' ? lit : D.specialInk, birthday: D.bdayInk, event: lit, death: lit };
     fit.lines.forEach((l, i) => { s += textEl(x + pad + l.x, y + numSize + i * fit.lh, l.s, D.textFont, D.textWeight, fit.size, color[items[l.ti].kind]); });
   }
-  return s;
+  return screen ? s + hotDay(x, y, w, h, m, d, items) : s;
 }
 
-function table(kind, box, y4, m, D, days, big) {
+function table(kind, box, y4, m, D, days, big, screen) {
   const n = daysInMonth(y4, m), first = weekday(y4, m, 1), weeks = Math.ceil((first + n) / 7);
-  if (kind === 'liste') return dayList(box, y4, m, D, days, big);
+  if (kind === 'liste') return dayList(box, y4, m, D, days, big, screen);
   const { x, y, w, h } = box, headBg = i => (Array.isArray(D.headBg) ? D.headBg[i] : D.headBg);
   const xs = [x], ys = [y];
   let s = '';
@@ -230,7 +265,7 @@ function table(kind, box, y4, m, D, days, big) {
       s += fitted(x + hw / 2, y + (r + .5) * rh + (big ? 26 : 18), WD_SHORT[r], D.headFont, D.headWeight, big ? 78 : 54, hw * .85, r === 6 && headBg(r) === D.cellBg ? D.red : D.headInk);
       for (let c = 0; c < weeks; c++) {
         const d = c * 7 + r - first + 1, X = x + hw + c * cw, Y = y + r * rh;
-        s += d < 1 || d > n ? `<rect x="${f(X)}" y="${f(Y)}" width="${f(cw)}" height="${f(rh)}" fill="${D.emptyBg}"/>` : cell(X, Y, cw, rh, d, y4, m, D, days, big ? 66 : 42, big ? 60 : 40);
+        s += d < 1 || d > n ? `<rect x="${f(X)}" y="${f(Y)}" width="${f(cw)}" height="${f(rh)}" fill="${D.emptyBg}"/>` : cell(X, Y, cw, rh, d, y4, m, D, days, big ? 66 : 42, big ? 60 : 40, screen);
       }
     }
   } else {
@@ -244,7 +279,7 @@ function table(kind, box, y4, m, D, days, big) {
       s += textEl(x + (c + .5) * cw, y + hh / 2 + size * .33, WD_LONG[c], D.headFont, D.headWeight, size, c === 6 && D.headInk === D.ink ? D.red : D.headInk, 'middle');
       for (let r = 0; r < weeks; r++) {
         const d = r * 7 + c - first + 1, X = x + c * cw, Y = y + hh + r * rh;
-        s += d < 1 || d > n ? `<rect x="${f(X)}" y="${f(Y)}" width="${f(cw)}" height="${f(rh)}" fill="${D.emptyBg}"/>` : cell(X, Y, cw, rh, d, y4, m, D, days, big ? 72 : 44, big ? 60 : 40);
+        s += d < 1 || d > n ? `<rect x="${f(X)}" y="${f(Y)}" width="${f(cw)}" height="${f(rh)}" fill="${D.emptyBg}"/>` : cell(X, Y, cw, rh, d, y4, m, D, days, big ? 72 : 44, big ? 60 : 40, screen);
       }
     }
   }
@@ -289,10 +324,18 @@ export function renderPage(state, p, ctx, { prefix = 'x', screen = false, days =
   const wrap = (inner, part) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w / 10}mm" height="${h / 10}mm" data-page="${p}">`
     + `<rect width="${w}" height="${h}" fill="${D.bg}"/>${D.deco ? D.deco(w, h, Math.max(0, p - 1), pre + part) : ''}${inner}</svg>`;
   let s = title ? fitted(w / 2, G.titleY, title, D.titleFont, D.titleWeight, G.titleSize, w - 420, D.titleColor) : '';
-  s += slotsMarkup(layoutOf(page, state.templates), page, area, ctx, pre, screen);
+  s += slotsMarkup(layoutOf(page, state.templates), page, area, ctx, pre, screen && 'edit');
   G.lines.forEach((l, i) => { s += fitted(area.x + area.w / 2, G.capY + i * CAP_LH, l, D.capFont, 400, CAP, area.w, D.capColor); });
   if (cover) s += fitted(w / 2, G.footY, (page.foot || 'Kalender {jahr}').replaceAll('{jahr}', state.year), D.titleFont, D.titleWeight, G.titleSize, w - 420, D.titleColor);
+  if (screen) {
+    const mid = area.x + area.w / 2, bottom = area.y + area.h, n = G.lines.length;
+    if (!title) s += ghost(w / 2, G.titleY - G.titleSize * .2, '+ Titel', 70, D.titleColor);
+    if (!n) s += ghost(mid, bottom + 24, '+ Bildunterschrift', 28, D.capColor);
+    s += hot(210, G.titleY - G.titleSize * .8, w - 420, G.titleSize * 1.05, 'title', cover ? 'Titel bearbeiten' : 'Überschrift bearbeiten');
+    s += n ? hot(area.x, G.capY - CAP, area.w, n * CAP_LH + 8, 'caption', 'Bildunterschrift bearbeiten') : hot(mid - 260, bottom - 26, 520, 56, 'caption', 'Bildunterschrift hinzufügen');
+    if (cover) s += hot(210, G.footY - G.titleSize * .8, w - 420, G.titleSize * 1.05, 'foot', 'Titel unten bearbeiten');
+  }
   if (cover) return [wrap(s, 'a')];
-  if (state.format === 'quer') return [wrap(s, 'a'), wrap(table(G.kind, G.table, state.year, p, D, days, true), 'b')];
-  return [wrap(s + table(G.kind, G.table, state.year, p, D, days, false), 'a')];
+  if (state.format === 'quer') return [wrap(s, 'a'), wrap(table(G.kind, G.table, state.year, p, D, days, true, screen), 'b')];
+  return [wrap(s + table(G.kind, G.table, state.year, p, D, days, false, screen), 'a')];
 }
