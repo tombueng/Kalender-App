@@ -42,7 +42,7 @@ export function h(tag, attrs = {}, ...kids) {
 
 export function select(options, value, onchange, attrs = {}) {
   const s = h('select', { ...attrs, onchange: e => onchange(e.target.value) },
-    options.map(([v, label]) => h('option', { value: v }, label)));
+    options.map(([v, label]) => (Array.isArray(v) ? h('optgroup', { label }, v.map(([k, t]) => h('option', { value: k }, t))) : h('option', { value: v }, label)))); // [[…], 'Name'] ergibt eine Gruppe
   s.value = String(value);
   return s;
 }

@@ -2,7 +2,7 @@
 import { num, clamp, uid } from './util.js';
 
 export const FRAMES = [['none', 'Ohne Rahmen'], ['thin', 'Feine Linie'], ['white', 'Weißer Rand'], ['polaroid', 'Polaroid'], ['color', 'Bunter Rand'], ['tape', 'Klebestreifen']];
-export const SHAPES = [['rect', 'Rechteck'], ['ellipse', 'Oval'], ['hexagon', 'Sechseck'], ['heart', 'Herz'], ['star', 'Stern'], ['cloud', 'Wolke'], ['flower', 'Blume'], ['bear', 'Bärchen'], ['balloon', 'Luftballon']];
+export const SHAPES = [['rect', 'Rechteck'], ['ellipse', 'Oval'], ['hexagon', 'Sechseck'], ['heart', 'Herz'], ['star', 'Stern'], ['cloud', 'Wolke'], ['flower', 'Blume'], ['bear', 'Bärchen'], ['balloon', 'Luftballon'], ['cat', 'Kätzchen'], ['house', 'Häuschen'], ['egg', 'Ei'], ['cookie', 'Keks']];
 
 const S = (x, y, w, h, o = {}) => ({ x, y, w, h, r: 0, frame: 'none', shape: 'rect', rad: 0, shadow: false, z: 0, ...o });
 const P = (x, y, w, h, r, z = 0) => S(x, y, w, h, { r, z, frame: 'polaroid', shadow: true });
@@ -134,6 +134,42 @@ export const BUILTIN = [
   kid('4-raupe', 'Raupe', [C('ellipse', 0, .36, .29, .42), C('ellipse', .237, .48, .29, .42, 0, 1), C('ellipse', .474, .34, .29, .42, 0, 2), C('ellipse', .71, .16, .29, .42, 0, 3)]),
   kid('4-bunt', 'Bunt gewürfelt', [B(.02, .03, .46, .44, -4), B(.52, .04, .46, .44, 5, 1), B(.03, .52, .46, .44, 4, 2), B(.52, .52, .46, .44, -5, 3)]),
   kid('4-mix', 'Formenspaß', [C('star', 0, 0, .5, .5, -6), C('flower', .5, 0, .5, .5), C('bear', 0, .5, .5, .5), C('cloud', .5, .53, .5, .42)], 3),
+
+  kid('1-katze', 'Kätzchen', [C('cat', .04, .01, .92, .98)]),
+  kid('1-haus', 'Häuschen', [C('house', .06, .01, .88, .98)]),
+  kid('1-ei', 'Osterei', [C('egg', .1, 0, .8, 1)]),
+  kid('1-keks', 'Keks', [C('cookie', .04, .01, .92, .98)]),
+  kid('1-buntherz', 'Buntes Herz', [C('heart', .06, .02, .88, .96)]),
+  kid('1-wabe', 'Bienenwabe', [C('hexagon', .02, .04, .96, .92)]),
+  kid('1-klebequer', 'Eingeklebt quer', [K(.03, .13, .94, .74, -2)]),
+  kid('1-buntvoll', 'Bunt und groß', [B(.01, .01, .98, .98)]),
+
+  kid('2-katzen', 'Zwei Kätzchen', [C('cat', 0, .12, .5, .74, -5), C('cat', .5, .12, .5, .74, 5)], 3),
+  kid('2-haeuser', 'Nachbarhäuser', [C('house', .01, .2, .48, .78), C('house', .51, .02, .48, .96)]),
+  kid('2-eier', 'Zwei Ostereier', [C('egg', .03, .06, .46, .76, -7), C('egg', .51, .16, .46, .76, 7, 1)]),
+  kid('2-kekse', 'Zwei Kekse', [C('cookie', 0, .01, .57, .6), C('cookie', .43, .39, .57, .6, 0, 1)]),
+  kid('2-buntherzen', 'Bunte Herzen', [C('heart', .01, .02, .54, .56, -9), C('heart', .45, .41, .54, .56, 9, 1)]),
+  kid('2-blasen', 'Große und kleine Blase', [C('ellipse', 0, .01, .7, .78), C('ellipse', .57, .5, .43, .48, 0, 1)]),
+  kid('2-sonnewolke', 'Blume und Wolke', [C('flower', 0, 0, .58, .62), C('cloud', .32, .5, .68, .48, 0, 1)]),
+  kid('2-bildkatze', 'Bild mit Kätzchen', [S(0, 0, 1, 1, { rad: 10 }), C('cat', .58, .53, .4, .44, 6, 1)]),
+
+  kid('3-katzen', 'Kätzchenfamilie', [C('cat', 0, .02, .48, .54, -4), C('cat', .52, .02, .48, .54, 4), C('cat', .29, .5, .42, .48, 0, 1)]),
+  kid('3-dorf', 'Kleines Dorf', [C('house', 0, .26, .33, .7), C('house', .335, .04, .33, .92), C('house', .67, .34, .33, .62)]),
+  kid('3-eier', 'Drei Ostereier', [C('egg', .01, .02, .4, .56, -8), C('egg', .59, .02, .4, .56, 8), C('egg', .29, .4, .42, .58, 0, 1)]),
+  kid('3-kekse', 'Keksteller', [C('cookie', 0, .01, .48, .52), C('cookie', .52, .06, .48, .52), C('cookie', .23, .47, .48, .52, 0, 1)]),
+  kid('3-herzen', 'Drei Herzen', [C('heart', 0, .03, .48, .5, -10), C('heart', .52, .03, .48, .5, 10), C('heart', .25, .47, .5, .51, 0, 1)]),
+  kid('3-waben', 'Bienenwaben', [C('hexagon', 0, .02, .55, .48), C('hexagon', .45, .26, .55, .48), C('hexagon', 0, .51, .55, .48)], 3),
+  kid('3-leine', 'Wäscheleine', [K(0, .1, .32, .6, -4), K(.34, .24, .32, .6, 2), K(.68, .1, .32, .6, 4)]),
+  kid('3-bildmix', 'Bild mit Stern und Herz', [S(.08, 0, .84, .78, { rad: 10 }), C('star', 0, .53, .42, .46, -8, 1), C('heart', .59, .55, .4, .43, 8, 2)]),
+
+  kid('4-katzen', 'Vier Kätzchen', [C('cat', 0, 0, .5, .5), C('cat', .5, 0, .5, .5), C('cat', 0, .5, .5, .5), C('cat', .5, .5, .5, .5)], 4),
+  kid('4-strasse', 'Bunte Straße', [C('house', 0, .3, .245, .62), C('house', .252, .1, .245, .82), C('house', .503, .24, .245, .68), C('house', .755, .04, .245, .88)]),
+  kid('4-eier', 'Eiersuche', [C('egg', .05, 0, .4, .5, -8), C('egg', .55, 0, .4, .5, 8), C('egg', .05, .5, .4, .5, 8), C('egg', .55, .5, .4, .5, -8)]),
+  kid('4-kekse', 'Keksdose', [C('cookie', 0, 0, .5, .5), C('cookie', .5, 0, .5, .5), C('cookie', 0, .5, .5, .5), C('cookie', .5, .5, .5, .5)], 3),
+  kid('4-herzen', 'Vier Herzen', [C('heart', 0, .01, .49, .48, -8), C('heart', .51, .01, .49, .48, 8), C('heart', 0, .51, .49, .48, 8), C('heart', .51, .51, .49, .48, -8)]),
+  kid('4-zug', 'Bummelzug', [C('house', 0, .12, .31, .74), B(.325, .38, .215, .48), B(.552, .38, .215, .48), B(.779, .38, .215, .48)]),
+  kid('4-klebe', 'Eingeklebt', [K(.02, .04, .45, .42, -4), K(.53, .03, .45, .42, 3, 1), K(.03, .53, .45, .42, 3, 2), K(.52, .54, .45, .42, -4, 3)]),
+  kid('4-tierhaus', 'Tierhaus', [C('cat', 0, 0, .5, .5), C('house', .5, 0, .5, .5), C('egg', .03, .5, .44, .5), C('bear', .5, .5, .5, .5)], 3),
 ];
 
 export function normSlot(s = {}) {

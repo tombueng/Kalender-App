@@ -102,7 +102,7 @@ function drawBar() {
   $('settings').replaceChildren(
     h('label', {}, 'Kalender', select([...all.map(([id, k]) => [id, `${k.name} ${k.year}`]), ['+new', '＋ Neuer Kalender …'], ['+copy', 'Duplizieren …'], ['+rename', 'Umbenennen …'], ['+delete', 'Löschen …']], st.current, v => (v[0] === '+' ? calendarAction(v.slice(1)) : openCalendar(v)))),
     h('label', {}, 'Bundesland', select(LAENDER, c.land, v => { c.land = v; refresh(); save(); loadHolidays(); })),
-    h('label', {}, 'Design', select(DESIGNS.map(d => [d.id, d.name]), c.design, v => { c.design = v; changed(true); drawPanel(); }), h('button', { onclick: designsDialog }, 'Vorschau …')),
+    h('label', {}, 'Design', select(designGroups(), c.design, v => { c.design = v; changed(true); drawPanel(); }), h('button', { onclick: designsDialog }, 'Vorschau …')),
     h('label', {}, 'Format', select([['hoch', 'A4 hoch, 1 Blatt je Monat'], ['quer', 'A4 quer, Bild + Tabelle']], c.format, v => { c.format = v; changed(true); drawPanel(); })),
     h('label', {}, 'Tabelle', select([['auto', 'wie Design'], ['rows', 'Wochentage links'], ['cols', 'Wochentage oben'], ['liste', 'Tagesliste']], c.table, v => { c.table = v; changed(true); drawPanel(); })),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: c.cover, onchange: e => { c.cover = e.target.checked; if (cur === 0) cur = 1; refresh(); save(); } }), 'Deckblatt'),
@@ -368,7 +368,7 @@ function drawPanel() {
       h('label', { class: 'field' }, 'Bildunterschrift (mehrzeilig möglich)', h('textarea', { rows: 2, 'data-f': 'caption', maxlength: 500, value: pg.caption, oninput: e => { pg.caption = e.target.value; changed(); } })),
       cur === 0 ? field('Titel unten ({jahr} = Jahreszahl)', pg.foot, v => { pg.foot = v; }, { 'data-f': 'foot', placeholder: 'Kalender {jahr}', maxlength: 60 }) : ''),
     h('section', {}, h('h3', {}, 'Design dieses Blatts'),
-      select([['', `Wie Kalender (${getDesign(c.design).name})`], ...DESIGNS.map(d => [d.id, d.name])], pg.design || '', v => { pg.design = v || null; changed(); drawPanel(); }, { 'aria-label': 'Design dieses Blatts' })),
+      select([['', `Wie Kalender (${getDesign(c.design).name})`], ...designGroups()], pg.design || '', v => { pg.design = v || null; changed(); drawPanel(); }, { 'aria-label': 'Design dieses Blatts' })),
     h('section', {}, h('h3', {}, 'Ganzes Blatt'),
       h('div', { class: 'row' }, select([['', 'Tauschen mit …'], ...c.pages.map((_, i) => [i, pageName(i)]).filter(([i]) => i !== cur && (i || c.cover))], '', v => { if (v !== '') swapPages(cur, +v); }, { 'aria-label': 'Bilder und Texte mit einem anderen Blatt tauschen' }), h('button', { onclick: clearPage }, 'Leeren'))));
   panel.scrollTop = top;
@@ -467,14 +467,18 @@ function editDay(zone) {
 const editZone = z => (z.dataset.edit === 'day' ? editDay(z) : editText(z));
 
 // ---------- Design-Galerie ----------
+const designGroups = () => [[false, 'Allgemein'], [true, 'Für Kinder']].map(([kid, name]) => [DESIGNS.filter(d => !!d.kid === kid).map(d => [d.id, d.name]), name]);
 function designsDialog() {
   const v = view(), days = dayMap(v), p = cur || 1;
-  const m = modal({
-    title: 'Design wählen', cls: 'wide',
-    body: h('div', { class: 'gallery big' }, DESIGNS.map(d => {
+  const gallery = kid => h('div', { class: 'gallery big' }, DESIGNS.filter(d => !!d.kid === kid).map(d => {
       const sheets = renderPage({ ...v, design: d.id, pages: v.pages.map(x => ({ ...x, design: null })) }, p, ctx, { prefix: 'g' + d.id, days });
       return h('button', { class: 'tpl design', 'aria-pressed': String(d.id === cal().design), onclick: () => { cal().design = d.id; refresh(); save(); m.close(); } }, h('span', { html: sheets.join('') }), h('strong', {}, d.name));
-    })),
+  }));
+  const part = (name, kid) => h('section', {}, h('h3', {}, name), gallery(kid));
+  const parts = [part('Allgemein', false), part('Für Kinder', true)];
+  const m = modal({
+    title: 'Design wählen', cls: 'wide',
+    body: h('div', {}, isKid(p) ? parts.reverse() : parts),
     buttons: [{ label: 'Schließen' }],
   });
 }

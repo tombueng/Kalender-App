@@ -1,7 +1,7 @@
 // Offline-Betrieb: immer zuerst das Netz (aktuelle Version), ohne Netz die zuletzt gespeicherten Dateien.
 const CACHE = 'kalender-app-1';
 const FILES = ['./', 'index.html', 'css/app.css', 'icon.svg', 'favicon.ico', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
-  ...['app', 'birthdays', 'collage', 'designs', 'exporter', 'holidays', 'imageEditor', 'kinder', 'layouts', 'render', 'store', 'util', 'zip'].map(n => `js/${n}.js`)];
+  ...['app', 'birthdays', 'collage', 'designs', 'exporter', 'holidays', 'imageEditor', 'kinder', 'kinder2', 'layouts', 'render', 'store', 'util', 'zip'].map(n => `js/${n}.js`)];
 const URLS = new Set(FILES.map(f => new URL(f, self.registration.scope).href));
 
 self.addEventListener('install', e => {

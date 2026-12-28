@@ -89,9 +89,15 @@ const bunting = cols => (w, h) => {
   return s;
 };
 
+export const DAYS = ['#e4572e', '#e07b16', '#b98a00', '#4f9d4a', '#2b8fb3', '#5865c0', '#a0459f'];
+export const kidMaker = (BASE, F) => (id, name, o, deco) => ({ ...BASE, id, name, kid: true, titleFont: F.kristen, headFont: F.kristen, headWeight: 700, headInk: '#ffffff', numFont: F.rounded, textFont: F.rounded, capFont: F.kristen, lineW: 5, ...o, deco: scene(deco) });
+export {
+  c, e, p, l, at, flip, eyes, smile, wheel, face, ears, hill, dots, bunting, star, palm, moon, cloud, rainbow, bear, cat, fox, bunny, lion, frog, sheep, chick, car, fish, turtle, octopus, weed, bubble,
+  snail, butterfly, flower, mushroom, castle, crown, elephant, ball, light,
+};
+
 export const kidDesigns = (BASE, F) => {
-  const kid = (id, name, o, deco) => ({ ...BASE, id, name, kid: true, titleFont: F.kristen, headFont: F.kristen, headWeight: 700, headInk: '#ffffff', numFont: F.rounded, textFont: F.rounded, capFont: F.kristen, lineW: 5, ...o, deco: scene(deco) });
-  const DAYS = ['#e4572e', '#e07b16', '#b98a00', '#4f9d4a', '#2b8fb3', '#5865c0', '#a0459f'];
+  const kid = kidMaker(BASE, F);
   return [
     kid('dino', 'Dinowelt', { bg: '#f3faea', titleColor: '#3d7a35', capColor: '#3d6a35', headBg: '#5aa548', line: '#5aa548', emptyBg: '#dff0d2', bdayBg: '#ffe066', eventBg: '#ffd2b5', eventInk: '#9a3d12', specialInk: '#b8400f' },
       { big: [dino('#7cc26a', '#4b9a4c'), flip(rex('#f0a04b', '#f8cf94'))], small: [volcano, palm], row: [palm, dino('#6cb7d6', '#3f8fb5'), volcano, rex('#b58be0', '#dcc6f3'), palm, flip(dino('#f3b04a', '#d98422')), palm], ground: hill('#bfe3a4', '#9fd183') }),

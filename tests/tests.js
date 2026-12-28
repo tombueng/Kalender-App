@@ -128,11 +128,11 @@ await test('ZIP Rundreise', async () => { const z = await openZip(await writeZip
 await test('Templates je Bildanzahl', () => { for (const n of [1, 2, 3, 4]) ok(BUILTIN.filter(t => t.count === n).length >= 17); eq(new Set(BUILTIN.map(t => t.id)).size, BUILTIN.length); ok(BUILTIN.every(t => t.slots.every(s => s.x >= 0 && s.y >= 0 && s.x + s.w <= 1.001 && s.y + s.h <= 1.001)), 'außerhalb'); });
 await test('Verspielte Templates nur bei kindlichen Designs', () => {
   const kid = id => !!BUILTIN.find(t => t.id === id).kid;
-  for (let n = 1; n <= 4; n++) { ok(BUILTIN.filter(t => t.count === n && t.kid).length === 8); for (let k = 0; k < 40; k++) ok(!kid(chooseTemplate(n, [], 1.1, []))); }
+  for (let n = 1; n <= 4; n++) { ok(BUILTIN.filter(t => t.count === n && t.kid).length === 16); for (let k = 0; k < 40; k++) ok(!kid(chooseTemplate(n, [], 1.1, []))); }
   ok(kid(chooseTemplate(2, [], 1.1, [], [], () => 0, true)));
-  ok(DESIGNS.filter(d => d.kid).length === 12 && new Set(DESIGNS.map(d => d.id)).size === DESIGNS.length);
+  ok(DESIGNS.filter(d => d.kid).length === 42 && new Set(DESIGNS.map(d => d.id)).size === DESIGNS.length);
 });
-await test('Bildformen bleiben im Rahmen', () => { for (const [s] of SHAPES.filter(([k]) => ['star', 'cloud', 'flower', 'bear', 'balloon'].includes(k))) { const n = shapePath(s, 200, 100).match(/-?[\d.]+ -?[\d.]+/g).map(q => q.split(' ').map(Number)); ok(n.every(([x, y]) => Math.abs(x) <= 101 && Math.abs(y) <= 51), s); } });
+await test('Bildformen bleiben im Rahmen', () => { for (const [s] of SHAPES.filter(([k]) => ['star', 'cloud', 'flower', 'bear', 'balloon', 'cat', 'house', 'egg', 'cookie'].includes(k))) { const n = shapePath(s, 200, 100).match(/-?[\d.]+ -?[\d.]+/g).map(q => q.split(' ').map(Number)); ok(n.every(([x, y]) => Math.abs(x) <= 101 && Math.abs(y) <= 51), s); } });
 await test('Passgenau ohne Beschnitt', () => {
   const W = 182, H = 160, g = 5, a = [1.5, .67, .75, 1.33];
   for (let n = 1; n <= 4; n++) for (const l of exactLayouts(a.slice(0, n), W, H, g)) l.slots.forEach((s, i) => { ok(Math.abs((s.w * W - g) / (s.h * H - g) - a[i]) < 1e-6, 'Seitenverhältnis'); ok(s.x > -1e-9 && s.x + s.w < 1 + 1e-9 && s.y > -1e-9 && s.y + s.h < 1 + 1e-9, 'Rand'); });

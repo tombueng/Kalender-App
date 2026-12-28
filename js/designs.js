@@ -1,5 +1,6 @@
 // Blatt-Designs. Maße in 1/10 mm. Schriften: nur lokal installierte, mit Ersatzketten.
 import { kidDesigns } from './kinder.js';
+import { moreKidDesigns } from './kinder2.js';
 
 const F = {
   kristen: "'Kristen ITC','Segoe Print','Chalkboard SE','Comic Sans MS',cursive",
@@ -113,6 +114,7 @@ export const DESIGNS = [
     line: '#ffffff', lineW: 7, red: '#c93a4b', specialInk: '#c93a4b', bdayBg: '#fff2a8', eventBg: '#ffd0da', eventInk: '#9c2745', season: SEASON, pastel: true,
   },
   ...kidDesigns(BASE, F),
+  ...moreKidDesigns(BASE, F),
 ];
 export function getDesign(id, month = 0) {
   const d = DESIGNS.find(x => x.id === id) || DESIGNS[0];

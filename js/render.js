@@ -46,10 +46,11 @@ const union = circles => { // Umriss mehrerer Kreise, vom Mittelpunkt aus abgeta
 const OUTLINE = {
   cloud: union([[0, 0, .3], [-.3, .08, .22], [-.12, -.16, .25], [.17, -.12, .23], [.34, .08, .2], [-.12, .14, .2], [.14, .14, .2]]),
   flower: union([[0, 0, .3], ...[0, 1, 2, 3, 4, 5].map(i => [Math.sin(i * Math.PI / 3) * .3, -Math.cos(i * Math.PI / 3) * .3, .2])]),
+  cookie: union([[0, 0, .42], ...Array.from({ length: 14 }, (_, i) => [Math.sin(i * Math.PI / 7) * .41, -Math.cos(i * Math.PI / 7) * .41, .1])]),
   bear: union([[0, .05, .42], [-.31, -.29, .16], [.31, -.29, .16]]),
 };
 // Figuren behalten ihre Form: höchstens leicht gestreckt
-const PLAYFUL = { star: [.85, 1.2], cloud: [1.1, 1.9], flower: [.85, 1.2], bear: [.88, 1.2], balloon: [.7, 1] };
+const PLAYFUL = { star: [.85, 1.2], cloud: [1.1, 1.9], flower: [.85, 1.2], bear: [.88, 1.2], balloon: [.7, 1], cat: [.88, 1.2], house: [.55, 1.15], egg: [.7, .95], cookie: [.9, 1.12] };
 export function shapeSize(shape, w, h) {
   const p = PLAYFUL[shape];
   return p ? [Math.min(w, h * p[1]), Math.min(h, w / p[0])] : [w, h];
@@ -61,6 +62,18 @@ export function shapePath(shape, w, h, rad = 0) { // zentriert um 0/0
     const v = Array.from({ length: 10 }, (_, i) => { const r = i % 2 ? .31 : .53, t = i * Math.PI / 5; return [Math.sin(t) * r / 1.008 * w, (-Math.cos(t) * r + .05) / .96 * h]; });
     const mix = (a, b, k) => `${f(a[0] + (b[0] - a[0]) * k)} ${f(a[1] + (b[1] - a[1]) * k)}`;
     return v.map((q, i) => `${i ? 'L' : 'M'}${mix(q, v[(i + 9) % 10], .22)}Q${f(q[0])} ${f(q[1])} ${mix(q, v[(i + 1) % 10], .22)}`).join('') + 'Z';
+  }
+  if (shape === 'cat') { // runder Kopf mit zwei spitzen Ohren
+    const p = (a, b) => `${f(x + a * w)} ${f(y + b * h)}`;
+    return `M${p(.05, .1)}Q${p(.055, 0)} ${p(.13, .04)}L${p(.34, .17)}Q${p(.5, .13)} ${p(.66, .17)}L${p(.87, .04)}Q${p(.945, 0)} ${p(.95, .1)}L${p(.965, .42)}C${p(1, .76)} ${p(.8, 1)} ${p(.5, 1)}C${p(.2, 1)} ${p(0, .76)} ${p(.035, .42)}Z`;
+  }
+  if (shape === 'house') {
+    const p = (a, b) => `${f(x + a * w)} ${f(y + b * h)}`, t = Math.min(.36, .32 * w / h); // Dach nicht steiler als nötig
+    return `M${p(.44, t * .1)}Q${p(.5, 0)} ${p(.56, t * .1)}L${p(.98, t * .9)}Q${p(1, t)} ${p(.95, t)}V${f(y + h * .96)}Q${p(.95, 1)} ${p(.9, 1)}H${f(x + w * .1)}Q${p(.05, 1)} ${p(.05, .96)}V${f(y + h * t)}Q${p(0, t)} ${p(.02, t * .9)}Z`;
+  }
+  if (shape === 'egg') {
+    const p = (a, b) => `${f(x + a * w)} ${f(y + b * h)}`;
+    return `M${p(.5, 0)}C${p(.8, 0)} ${p(1, .36)} ${p(1, .61)}C${p(1, .85)} ${p(.78, 1)} ${p(.5, 1)}C${p(.22, 1)} ${p(0, .85)} ${p(0, .61)}C${p(0, .36)} ${p(.2, 0)} ${p(.5, 0)}Z`;
   }
   if (shape === 'balloon') {
     const p = (a, b) => `${f(x + a * w)} ${f(y + b * h)}`;
